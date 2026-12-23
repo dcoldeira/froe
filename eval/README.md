@@ -105,7 +105,7 @@ the same day on 09 and 10, with the same froe and llama.cpp builds, scored 0/3
 on both, so the gain there is the model's.
 The suite ran without a
 thinking cap; `thinking_budget_tokens = 512` was added after it, because `froe
-ask` sometimes spent its whole 1024-token limit thinking. With the cap, 06, 07,
+ask` sometimes spent its whole limit (1024 tokens then, 2048 now) thinking. With the cap, 06, 07,
 09 and 10 passed one run each. Thinking `off` and `high` were not run on the suite. Every task passing means
 the suite no longer separates models at this level; it needs harder tasks.
 

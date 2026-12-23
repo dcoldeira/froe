@@ -25,7 +25,7 @@ func runAsk(ctx context.Context, args []string) error {
 	fs.SetOutput(os.Stderr)
 	var (
 		model     = fs.String("model", "", "model id (default: best available by role)")
-		maxTokens = fs.Int("max-tokens", 1024, "cap on generated tokens")
+		maxTokens = fs.Int("max-tokens", 2048, "cap on generated tokens, thinking included")
 		temp      = fs.Float64("temp", 0.2, "sampling temperature")
 		think     = fs.Int("think", -1, "thinking token budget; -1 uses the model's registry default, 0 asks for no reasoning")
 		system    = fs.String("system", "", "system prompt")
