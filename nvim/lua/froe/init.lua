@@ -23,7 +23,7 @@ M.config = {
   keys = true,
   -- Command that brings the model runtime up, as a list e.g.
   -- {"froe-llamacpp", "--background", "--model",
-  --  vim.fn.expand("~/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf")}.
+  --  vim.fn.expand("~/models/model.gguf")}.
   -- Machine-specific (model file, port), so it belongs in your own config,
   -- not a default here. Optional: froe starts the default runtime itself
   -- when it is down. Empty disables :FroeLaunch.

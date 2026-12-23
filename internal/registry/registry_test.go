@@ -92,15 +92,15 @@ func TestShippedDefaultModelHasRuntimeIDAndPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range c.Models {
-		if m.ID == "qwen3-coder-30b-llamacpp" {
+		if m.ID == "qwen4-35b-a3b-llamacpp" {
 			if m.RuntimeID == "" {
-				t.Error("qwen3-coder-30b-llamacpp has no runtime_id; presence checks will fail")
+				t.Error("qwen4-35b-a3b-llamacpp has no runtime_id; presence checks will fail")
 			}
 			if m.Path == "" {
-				t.Error("qwen3-coder-30b-llamacpp has no path; froe cannot start llama-server for it")
+				t.Error("qwen4-35b-a3b-llamacpp has no path; froe cannot start llama-server for it")
 			}
 			return
 		}
 	}
-	t.Fatal("qwen3-coder-30b-llamacpp missing from the catalogue")
+	t.Fatal("qwen4-35b-a3b-llamacpp missing from the catalogue")
 }

@@ -191,6 +191,28 @@ vision        = true
 roles         = ["main"]
 
 # ── llama.cpp (the default) ────────────────────────────────────────────────────
+# Qwen4-35B-A3B: a mixture-of-experts model, 35B parameters with 3B active per
+# token, Apache 2.0, plus a 20B n-gram table (the second GGUF file, 11.5 GB)
+# that llama.cpp reads from the SSD on demand instead of holding in RAM. It needs
+# llama.cpp with Qwen4 support (ggml-org/llama.cpp#33626).
+# Download: unsloth/Qwen4-35B-A3B-GGUF, both UD-Q3_K_XL files (30.9 GB).
+# Do NOT add unsloth's "-ot per_layer_token_embd=CPU": it turns --fit off, and
+# the load then runs out of memory on an 8 GB card (seen 2026-12-23).
+[[model]]
+id            = "qwen4-35b-a3b-llamacpp"
+runtime_id    = "qwen4-35b-a3b"     # froe-llamacpp --model-id, llama-server --alias
+runtime       = "llamacpp"
+path          = "~/models/Qwen4-35B-A3B-UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf"   # docs/SETUP.md; the second file is found beside it
+start_args    = ["--load-mode", "mmap", "--lazy-mode", "on", "--reasoning-effort", "low", "--top-p", "0.95", "--top-k", "20", "--min-p", "0"]
+thinking_budget_tokens = 512        # low effort still thinks past froe ask's 1024-token cap now and then, and prints no answer (seen 2026-12-23)
+params_b      = 35                  # 3B active per token
+quant         = "UD-Q3_K_XL"
+size_gb       = 19.4                # held in RAM + VRAM; the n-gram table adds 11.5 GB of disk
+ctx_max       = 1048576
+tool_strategy = "native"
+roles         = ["default", "main", "quick", "careful"]   # one model per llama-server: both routes
+notes         = "MEASURED 2026-12-23 on the reference laptop, llama.cpp master of that day, CUDA, one slot, 32K window, thinking effort low: 30/30 on the eval in 12m06s. ~17-22 tok/s generation and ~240-320 tok/s prompt reading with 6K tokens in context, ~7 GB of VRAM. Follow-up turns reuse the prompt. Thinking high, the model's own default, is not measured."
+
 # Qwen3-Coder-30B-A3B: a mixture-of-experts coder, 30.5B parameters with 3.3B
 # active per token, Apache 2.0. On an 8 GB card llama.cpp's --fit keeps the
 # attention and some experts on the GPU and the rest of the experts on the CPU,
@@ -210,7 +232,7 @@ peak_mb       = 19900               # MEASURED 2026-11-06: 12.8 GB resident (mos
 peak_ctx      = 8192                # at 32K, --fit keeps VRAM at ~6.9 GB and moves experts to RAM
 ctx_max       = 262144
 tool_strategy = "native"
-roles         = ["default", "main", "quick", "careful"]   # one model per llama-server: both routes
+roles         = []                  # the default 2026-11-06 to 2026-12-23; Qwen4 scores 30/30 on the same laptop
 notes         = "MEASURED 2026-11-06 on the reference laptop, llama.cpp b12169 CUDA, one slot: ~31-35 tok/s generation on a short prompt, ~22-26 with 6K tokens in context at any window from 8K to 64K; ~200-250 tok/s prompt reading. Eval at 32K: 24/30 in 15m13s, every miss a wrong answer on 09-10 (locate answers too early). The same weights on colibri: 16/30 in 62m55s."
 
 # ── colibri ─────────────────────────────────────────────────────────────────
@@ -234,19 +256,6 @@ ctx_max       = 262144
 tool_strategy = "native"
 roles         = []                  # MEASURED 2026-11-06: the same GGUF on llama.cpp is ~6x faster on an 8 GB card
 notes         = "Qwen3-Coder-30B-A3B-Instruct GGUF (Q4_K_M) on colibri's Qwen3.6 engine. MEASURED 2026-11-01 on the reference laptop, Vulkan: native tool call correct; ~5 tok/s generation, ~50 tok/s prefill. CUDA build: ~5.4 tok/s, ~22 tok/s prefill. Eval 01-fix-panic 0/3 (3 timeouts, no turn finished). Limit is RAM+VRAM, not the backend: ~1950 of 6144 experts fit on the card and ~130 ms a token goes to experts on the CPU. Needs a machine with more memory."
-
-[[model]]
-id            = "flint-colibri"
-runtime_id    = "flint"             # coli serve --model-id flint
-runtime       = "colibri"
-path          = "~/colibri-models/flint-gguf"
-params_b      = 40
-quant         = "UD-Q3_K_XL"
-size_gb       = 18.5
-ctx_max       = 262144
-tool_strategy = "native"
-roles         = []
-notes         = "RecursiveSI Flint, 40B MoE with 2.5B active, Apache 2.0; unsloth GGUF on colibri's Qwen3.6 engine. No thinking switch: the model reasons when it decides to. MEASURED 2026-11-01 on the reference laptop, Vulkan: native tool call correct; ~6 tok/s generation. CUDA build: ~6.5 tok/s, ~17 tok/s prefill. Eval 01-fix-panic 0/3 on Vulkan (3 timeouts). Same limit as qwen3-coder-30b-colibri."
 
 [[model]]
 id            = "ministral-3:14b"

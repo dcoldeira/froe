@@ -99,8 +99,8 @@ func llamaBackground(t *testing.T, env []string, port string) (string, error) {
 }
 
 func TestLlamaBackgroundAlreadyServing(t *testing.T) {
-	stderr, err := llamaBackground(t, nil, serveLlamaModels(t, "qwen3-coder-30b"))
-	if err != nil || !strings.Contains(stderr, "already serving qwen3-coder-30b") {
+	stderr, err := llamaBackground(t, nil, serveLlamaModels(t, "qwen4-35b-a3b"))
+	if err != nil || !strings.Contains(stderr, "already serving qwen4-35b-a3b") {
 		t.Fatalf("err %v, stderr %q", err, stderr)
 	}
 }
@@ -152,7 +152,7 @@ func TestLlamaBackgroundStartsAndWaitsUntilReady(t *testing.T) {
 	if m := regexp.MustCompile(`pid (\d+)`).FindStringSubmatch(stderr); m != nil {
 		t.Cleanup(func() { exec.Command("kill", m[1]).Run() })
 	}
-	if err != nil || !strings.Contains(stderr, "ready, serving qwen3-coder-30b") {
+	if err != nil || !strings.Contains(stderr, "ready, serving qwen4-35b-a3b") {
 		t.Fatalf("err %v, stderr %q", err, stderr)
 	}
 }

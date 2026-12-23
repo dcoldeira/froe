@@ -116,6 +116,20 @@ func TestStartCommandFillsThePlaceholders(t *testing.T) {
 	}
 }
 
+// A model's own server flags go after "--", where froe-llamacpp hands them to
+// llama-server untouched; a model without any gets no stray "--".
+func TestStartCommandAppendsStartArgs(t *testing.T) {
+	rt := registry.Runtime{BaseURL: "http://127.0.0.1:8080/v1", Start: []string{"froe-llamacpp", "--port", "{port}"}}
+	m := registry.Model{ID: "m", StartArgs: []string{"--reasoning-effort", "low"}}
+	if got, want := strings.Join(StartCommand(rt, m), " "), "froe-llamacpp --port 8080 -- --reasoning-effort low"; got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	m.StartArgs = nil
+	if got, want := strings.Join(StartCommand(rt, m), " "), "froe-llamacpp --port 8080"; got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
 // The shipped colibri entry can start itself, and the default has a path.
 func TestShippedColibriCanStart(t *testing.T) {
 	cat, err := registry.Load("")

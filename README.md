@@ -47,7 +47,7 @@ where the stroke lands.
 
 ## Install
 
-You need Linux, Go, a GPU with 8 GB or more, and about 20 GB of disk for the
+You need Linux, Go, a GPU with 8 GB or more, and about 31 GB of disk for the
 default model.
 
 ```bash
@@ -56,14 +56,14 @@ make install              # froe and froe-llamacpp → ~/.local/bin
 froe doctor               # what this machine can run
 ```
 
-Then build llama.cpp and download the default model, Qwen3-Coder-30B-A3B
-(Q4_K_M, 18.6 GB) to `~/models/`. [`docs/SETUP.md`](docs/SETUP.md) has both steps,
+Then build llama.cpp and download the default model, Qwen4-35B-A3B
+(UD-Q3_K_XL, 30.9 GB) to `~/models/`. [`docs/SETUP.md`](docs/SETUP.md) has both steps,
 and the Neovim plugin. You don't start the model yourself: when llama-server is
 down, froe starts it before the first request.
 
-Qwen3-Coder-30B-A3B is a mixture-of-experts model with 3.3B of its 30.5B
-parameters active per token, so it runs on an 8 GB card with the rest of the
-experts on the CPU. `froe-llamacpp` runs it with one slot (each turn reads only
+Qwen4-35B-A3B is a mixture-of-experts model with 3B of its 35B parameters
+active per token, so it runs on an 8 GB card with the rest of the experts on
+the CPU and 11.5 GB of n-gram table read from the SSD. `froe-llamacpp` runs it with one slot (each turn reads only
 what is new), the model's own chat template for native tool calls, and a 32K
 window.
 
@@ -158,13 +158,15 @@ On a laptop with an 8 GB RTX 4060 and 16 GB of RAM, 3 runs per task:
 
 | Model | Runtime | Score | Suite time |
 |---|---|---|---|
-| **Qwen3-Coder 30B-A3B** (default, 32K window) | **llama.cpp** | **24/30** | **15m13s** |
+| **Qwen4 35B-A3B** (default, thinking low) | **llama.cpp** | **30/30** | **12m06s** |
+| Qwen3-Coder 30B-A3B | llama.cpp | 24/30 | 15m13s |
 | Qwen3-Coder 30B-A3B, same file | colibri | 16/30 | 62m55s |
 | Ministral 3 8B | Ollama | 19/30 | 6m24s |
 
-Every task passes 3/3 except the two that locate code from a bug report, where
-the model answers too early. The model generates ~22-35 tokens a second on
-llama.cpp, against ~5 on colibri, where most experts sit on the CPU. Every run,
+The difference is the two tasks that locate code from a bug report: Qwen4
+passes them every time, and Qwen3-Coder answers them too early. Ten small tasks are a
+floor, not proof of the same rate on real work. Qwen4 generates ~17-22 tokens a
+second here. Every run,
 the tasks and the failure modes: [`eval/README.md`](eval/README.md).
 
 ## Status, honestly

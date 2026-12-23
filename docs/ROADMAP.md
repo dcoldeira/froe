@@ -4,6 +4,20 @@ Open work, newest findings first. Every item comes from something observed or
 measured, and says where. The phase-by-phase history that led here is being
 rewritten against fresh measurements and will be added back when it is.
 
+## Qwen4-35B-A3B as the default model
+
+**Decided 2026-12-23.** 30/30 on the eval in 12m06s, against 24/30 in 15m13s for
+Qwen3-Coder-30B-A3B (`eval/README.md`). Its server flags are the model's
+`start_args` in `models.toml`.
+
+To do:
+- Harder eval tasks: at 30/30 the suite cannot show a further improvement.
+- Measure thinking `off` and `high`, and the model's built-in speculative
+  decoding (`--spec-type draft-mtp`), which costs VRAM.
+- Froe sends temperature 0.2; Qwen recommends 1.0 with thinking. Measure it.
+- Watch whether question runs still wander after the answer (seen 2026-11-06
+  with Qwen3-Coder).
+
 ## llama.cpp as the default runtime
 
 **Decided 2026-11-06.** Froe ships only open-source runtimes. The same

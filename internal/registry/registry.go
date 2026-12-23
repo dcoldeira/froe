@@ -95,7 +95,11 @@ type Model struct {
 	RuntimeID string `toml:"runtime_id"`
 	// Path is where the model lives on disk, for a runtime whose Start
 	// command takes it ("{path}"). A leading ~ is the home directory.
-	Path         string       `toml:"path"`
+	Path string `toml:"path"`
+	// StartArgs are extra arguments for the model server, for a model that
+	// needs flags its runtime's other models do not (sampling, thinking
+	// effort). StartCommand appends them to Start after a "--".
+	StartArgs    []string     `toml:"start_args"`
 	Runtime      string       `toml:"runtime"`
 	ParamsB      float64      `toml:"params_b"`
 	Quant        string       `toml:"quant"`

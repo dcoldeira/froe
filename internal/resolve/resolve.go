@@ -152,7 +152,8 @@ func wake(ctx context.Context, rt registry.Runtime, m registry.Model) bool {
 	return probe.Runtime(ctx, rt).OK
 }
 
-// StartCommand fills a runtime's start template for m.
+// StartCommand fills a runtime's start template for m. The model's own
+// start_args follow a "--", which froe-llamacpp passes to llama-server as is.
 func StartCommand(rt registry.Runtime, m registry.Model) []string {
 	port := ""
 	if u, err := url.Parse(rt.BaseURL); err == nil {
@@ -162,6 +163,9 @@ func StartCommand(rt registry.Runtime, m registry.Model) []string {
 	argv := make([]string, len(rt.Start))
 	for i, a := range rt.Start {
 		argv[i] = r.Replace(a)
+	}
+	if len(m.StartArgs) > 0 {
+		argv = append(append(argv, "--"), m.StartArgs...)
 	}
 	return argv
 }

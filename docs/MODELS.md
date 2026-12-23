@@ -130,7 +130,7 @@ Automatic routing that cannot be overridden is worse than no routing.
 `froe chat` route each task when no model is pinned. `internal/resolve/route.go`
 sorts the task into `quick` or `careful` by word patterns and gives the reason;
 the `quick` and `careful` roles in `models.toml` name the models, falling back to
-`default`. The shipped default, `qwen3-coder-30b-llamacpp`, holds all of them:
+`default`. The shipped default, `qwen4-35b-a3b-llamacpp`, holds all of them:
 llama-server serves one model, so both routes go to it. When its runtime is
 down, froe runs the runtime's `start` command from `runtimes.toml`. Open work is
 in `docs/ROADMAP.md`.
@@ -143,7 +143,7 @@ Mistral and DeepSeek, and any future runtime following the convention.
 
 | Runtime | Verdict |
 |---|---|
-| **llama.cpp (`llama-server`)** | **The default (since 2026-11-06).** MIT. Everything else wraps it. `froe-llamacpp` starts it the way froe needs (`--jinja`, one slot, 8K window, `--fit` for the GPU/CPU split). Measured on an 8 GB card with Qwen3-Coder-30B-A3B: ~31-35 tok/s generation, 22/30 on the eval in 11m31s. Exposes GBNF grammars (guaranteed-valid tool calls — the single biggest local reliability win), precise `--n-gpu-layers` control, KV-cache quantisation, and speculative decoding. Pairing a 27B target with the already-installed 1.5B as a draft model is a plausible 1.5–2× speedup on the workstation |
+| **llama.cpp (`llama-server`)** | **The default (since 2026-11-06).** MIT. Everything else wraps it. `froe-llamacpp` starts it the way froe needs (`--jinja`, one slot, 32K window, `--fit` for the GPU/CPU split). Measured on an 8 GB card with Qwen4-35B-A3B: ~17-22 tok/s generation, 30/30 on the eval in 12m06s (Qwen3-Coder-30B-A3B: 24/30 in 15m13s). Exposes GBNF grammars (guaranteed-valid tool calls — the single biggest local reliability win), precise `--n-gpu-layers` control, KV-cache quantisation, and speculative decoding. Pairing a 27B target with the already-installed 1.5B as a draft model is a plausible 1.5–2× speedup on the workstation |
 | **Ollama** | **Supported and kept working** — already installed, lowest friction, good model management. Two things to hard-code around: `num_ctx` defaults to 4096 and **silently truncates** (this reads as "the model got stupid" when it is actually your context being cut off), and no GBNF exposure, so it falls back to `native` or `react` tool calling |
 | **colibri** | **Supported; the default from 2026-11-01 to 2026-11-06.** On an 8 GB card the same model ran about six times slower than on llama.cpp (16/30 in 62m55s), because most experts run on the CPU at ~5 tok/s. Open source (Apache 2.0), pure C, runs on Linux, macOS and Windows. It runs large mixture-of-experts models by keeping the active part in RAM and streaming experts from disk, and reads published GGUFs directly. OpenAI-compatible `/v1` from `coli serve`, with native tool calling on its chat engines. No grammar-constrained sampling (its GBNF support only drafts tokens), so tool calls go through the model's native format. One model per server. See `docs/ROADMAP.md` |
 | **Jan.ai** | Same: llama.cpp underneath, GUI-first, thinner ecosystem. Supported by accident, not targeted |

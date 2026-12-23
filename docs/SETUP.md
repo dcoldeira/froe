@@ -4,8 +4,8 @@ Steps to go from a bare machine to `froe` working in the terminal and in
 Neovim, with a local model on an open-source runtime. The reference machine is
 a laptop with an RTX 4060 (8 GB VRAM) and 16 GB of RAM.
 
-llama.cpp is the default runtime (since 2026-11-06), serving Qwen3-Coder-30B-A3B.
-colibri is supported as an alternative (§4b).
+llama.cpp is the default runtime (since 2026-11-06), serving Qwen4-35B-A3B
+(since 2026-12-23). colibri is supported as an alternative (§4b).
 
 ---
 
@@ -63,16 +63,20 @@ cmake --build build --config Release -j --target llama-server
 
 Without CUDA, leave out `-DGGML_CUDA=ON` (or use `-DGGML_VULKAN=ON`). Release
 binaries for Linux, macOS and Windows are also published on the llama.cpp
-releases page. The measurements in this repo used release `b12169`.
+releases page. Qwen4 needs a build from December 2026 or later
+([#33626](https://github.com/ggml-org/llama.cpp/pull/33626)); update an older
+checkout with `git pull` and build again.
 
-**Get the default model**, Qwen3-Coder-30B-A3B-Instruct at Q4_K_M (18.6 GB),
-from Hugging Face (`unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF`), to the path the
-registry expects:
+**Get the default model**, Qwen4-35B-A3B at UD-Q3_K_XL (two files, 30.9 GB),
+from Hugging Face (`unsloth/Qwen4-35B-A3B-GGUF`), to the path the registry
+expects. The first file (19.4 GB) is held in RAM and VRAM; the second (11.5 GB)
+is an n-gram table read from the SSD on demand:
 
 ```bash
-mkdir -p ~/models
-curl -L -o ~/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf \
-  https://huggingface.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/resolve/main/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf
+mkdir -p ~/models/Qwen4-35B-A3B-UD-Q3_K_XL && cd ~/models/Qwen4-35B-A3B-UD-Q3_K_XL
+for n in 1 2; do
+  curl -L -C - -O https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/resolve/main/UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-0000$n-of-00002.gguf
+done
 ```
 
 **Start it with `froe-llamacpp`** (installed next to froe by `make install`). It
@@ -82,12 +86,15 @@ a 32K window (`--ctx` changes it). llama.cpp's `--fit` sizes the GPU/CPU split
 for that window: on an 8 GB card, 8K to 64K measured the same speed.
 
 ```bash
-froe-llamacpp --model ~/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf               # foreground
-froe-llamacpp --model ~/models/Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf --background  # detached; returns when ready
+froe-llamacpp --background --model ~/models/Qwen4-35B-A3B-UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf \
+  -- --load-mode mmap --lazy-mode on --reasoning-effort low --top-p 0.95 --top-k 20 --min-p 0
 ```
 
-Anything after `--` goes to llama-server as is, for example
-`-- --n-cpu-moe 34` to set the split by hand.
+`--background` detaches it and returns when it is ready; leave it out to run in
+the foreground. Anything after `--` goes to llama-server as is. These are the
+model's `start_args` in the registry, which froe passes itself when it starts
+the server. Leave out the `-ot per_layer_token_embd=CPU` that other guides add:
+it turns `--fit` off, and the load runs out of memory on an 8 GB card.
 
 **You rarely need to run it yourself.** When llama-server is down, froe starts it
 with `froe-llamacpp --background` before the first request (the runtime's `start`
@@ -104,10 +111,10 @@ override the model's `path` in `~/.config/froe/models.toml`.
 Check it: `froe doctor` should list llamacpp as running and the model as
 `serving`.
 
-**What to expect on an 8 GB GPU with 16 GB of RAM** (measured 2026-11-06, RTX
-4060 laptop): about 7 GB of VRAM, ~22-35 tokens a second generated and ~200-425
-read, and first turns of 0-14 s. Filling the whole 32K window cold takes a couple
-of minutes; later turns of the same conversation read only what is new. The experts that stay on the CPU are read from the
+**What to expect on an 8 GB GPU with 16 GB of RAM** (measured 2026-12-23, RTX
+4060 laptop): about 7 GB of VRAM, ~17-22 tokens a second generated and ~240-320
+read. The first turn after a start reads froe's whole prompt (20-30 s); later
+turns read only what is new. The experts that stay on the CPU are read from the
 file through the page cache, which takes most of the RAM (~12 GB). Close other
 heavy programs while it runs; if the system runs short of memory, the model
 pages experts back in from disk and slows down rather than failing. See
@@ -118,9 +125,11 @@ pages experts back in from disk and slows down rather than failing. See
 [colibri](https://github.com/JustVugg/colibri) (Apache 2.0) runs
 mixture-of-experts models by keeping the active part in RAM and streaming the
 experts from disk. On an 8 GB card it is about six times slower than llama.cpp
-with the same model (16/30 on the eval in 63 minutes, against 22/30 in 11), so it
+with the same model (Qwen3-Coder-30B-A3B: 16/30 on the eval in 63 minutes,
+against 22/30 in 11), so it
 is not the default; it is worth trying on machines it fits better. Install it from
-its README (`./start-here.sh`), import the same GGUF, and start it with
+its README (`./start-here.sh`), download Qwen3-Coder's Q4_K_M
+GGUF (`unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF`), import it, and start it with
 `froe-colibri`, which sets `COLI_PARK=0` and the GPU backend:
 
 ```bash

@@ -6,7 +6,7 @@ answer contains a required string. No human judgement is involved, so results
 compare across models and across changes to froe itself.
 
 ```bash
-MODEL=qwen3-coder-30b-llamacpp bash eval/run.sh                 # full suite, 3 runs per task
+MODEL=qwen4-35b-a3b-llamacpp bash   eval/run.sh                 # full suite, 3 runs per task
 MODEL=qwen3-coder-30b-colibri FIRST_TURN_ALLOWANCE=180 ONLY=07-multi-site bash eval/run.sh
 ```
 
@@ -78,6 +78,36 @@ pass count.
 | `wrong-result` | the run finished and the check failed |
 
 ## Latest results
+
+### Qwen4-35B-A3B on llama.cpp (2026-12-23), the default
+
+`unsloth/Qwen4-35B-A3B-GGUF` UD-Q3_K_XL, llama.cpp `master` of that day (CUDA),
+32K window, thinking effort `low`, 3 runs per task, `FIRST_TURN_ALLOWANCE=180`
+(no run needed it), same laptop.
+
+| Task | Score | Median secs (first turn) | Median turns |
+|---|---|---|---|
+| 01-fix-panic | 3/3 | 10 (2) | 4 |
+| 02-find-symbol | 3/3 | 1 | 1 |
+| 03-add-function | 3/3 | 10 (2) | 4 |
+| 04-git-history | 3/3 | 3 (1) | 2 |
+| 05-multi-file | 3/3 | 17 (2) | 4 |
+| 06-wrong-path | 3/3 | 26 (4) | 6 |
+| 07-multi-site | 3/3 | 52 (2) | 6 |
+| 08-large-file | 3/3 | 16 (2) | 6 |
+| 09-locate-wrong-path | 3/3 | 29 (2) | 2 |
+| 10-locate-real-shape | 3/3 | 55 (5) | 1 |
+| **total** | **30/30** | **12m06s** | |
+
+It generates more slowly than Qwen3-Coder (~17-22 tok/s against ~22-26 with 6K
+tokens in context) and finishes sooner, because it takes fewer turns. Qwen3-Coder rerun
+the same day on 09 and 10, with the same froe and llama.cpp builds, scored 0/3
+on both, so the gain there is the model's.
+The suite ran without a
+thinking cap; `thinking_budget_tokens = 512` was added after it, because `froe
+ask` sometimes spent its whole 1024-token limit thinking. With the cap, 06, 07,
+09 and 10 passed one run each. Thinking `off` and `high` were not run on the suite. Every task passing means
+the suite no longer separates models at this level; it needs harder tasks.
 
 ### llama.cpp at 32K, with the keep-alive fix (2026-11-06, evening)
 

@@ -30,11 +30,13 @@ return {
       mode = "ask",          -- "ask" | "accept-edits" | "yolo"
       show_reasoning = false,
       -- Optional: what :FroeLaunch runs to bring the model up. Machine-specific.
-      -- Optional: froe starts colibri itself when it is down. This starts
-      -- it ahead of time; froe-colibri returns once the model answers and
-      -- does nothing if it is already serving (docs/SETUP.md §4).
-      launch = { "froe-colibri", "--background",
-        "--model", vim.fn.expand("~/colibri-models/qwen3-coder-30b-gguf") },
+      -- Optional: froe starts llama-server itself when it is down. This
+      -- starts it ahead of time; froe-llamacpp returns once the model answers
+      -- and does nothing if it is already serving (docs/SETUP.md §4).
+      launch = { "froe-llamacpp", "--background",
+        "--model", vim.fn.expand("~/models/Qwen4-35B-A3B-UD-Q3_K_XL/Qwen4-35B-A3B-UD-Q3_K_XL-00001-of-00002.gguf"),
+        "--", "--load-mode", "mmap", "--lazy-mode", "on", "--reasoning-effort", "low",
+        "--top-p", "0.95", "--top-k", "20", "--min-p", "0", },
     })
   end,
 }
