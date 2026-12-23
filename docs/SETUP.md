@@ -138,6 +138,9 @@ froe-colibri --model ~/colibri-models/qwen3-coder-30b-gguf --background
 froe do --model qwen3-coder-30b-colibri "..."
 ```
 
+**To read PDFs**, froe uses poppler's `pdftotext`: `sudo apt install poppler-utils`.
+Without it everything else works, and froe says what is missing.
+
 **Other open-source runtimes** work through the same adapter, such as Ollama
 (set `num_ctx`; its 4096 default silently truncates). `froe commit` uses a small model on
 Ollama:

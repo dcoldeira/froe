@@ -76,7 +76,9 @@ Mistral and Anthropic adapters exist for when local hardware can't fit the job.
 ## Using it
 
 Run `froe` in any project directory to start a session. It keeps its memory of
-the project between sessions, and it can search the web.
+the project between sessions, and it can search the web. It reads the text of
+PDFs inside the project, by page range if you ask (needs `pdftotext`:
+`sudo apt install poppler-utils`); not their figures, and not scans.
 
 ```bash
 cd ~/my-project
