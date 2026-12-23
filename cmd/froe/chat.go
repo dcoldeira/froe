@@ -214,13 +214,15 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 			modelCommand(ctx, m, strings.TrimSpace(rest), style)
 			continue
 		}
-		if strings.HasPrefix(line, "/") {
+		if isSlashCommand(line) {
 			if quit := handleSlash(line, a, st, sess, root, style); quit {
 				return nil
 			}
 			continue
 		}
 
+		// A file named once stays readable for the rest of the session.
+		a.Env.Named = append(a.Env.Named, tools.NamedFiles(line)...)
 		images, err := loadAttachedImages(line)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s %v\n", style.yellow("error:"), err)
@@ -284,6 +286,20 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 		// Carry the exchange forward so the next turn has context.
 		a.History = trimHistory(append(a.History, a.Transcript()...), maxHistoryChars)
 	}
+}
+
+// isSlashCommand tells "/help" from a message that starts with a path. Seen
+// 2026-12-23: "/home/…/paper.pdf can you read that" was refused as an unknown
+// command.
+func isSlashCommand(line string) bool {
+	if !strings.HasPrefix(line, "/") {
+		return false
+	}
+	word, _, _ := strings.Cut(line, " ")
+	if strings.Contains(word[1:], "/") {
+		return false
+	}
+	return len(tools.NamedFiles(word)) == 0
 }
 
 func handleSlash(line string, a *agent.Agent, st *session.Store, sess *session.Session, root string, style style) bool {

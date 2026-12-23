@@ -143,7 +143,7 @@ func runDo(ctx context.Context, args []string) error {
 	}
 
 	reg := tools.NewRegistry()
-	env := tools.Env{Root: absRoot, Project: projectRoot}
+	env := tools.Env{Root: absRoot, Project: projectRoot, Named: tools.NamedFiles(task)}
 	if store != nil {
 		env.Memory = store
 	}

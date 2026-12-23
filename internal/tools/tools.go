@@ -26,8 +26,11 @@ type MemoryWriter interface {
 // Env is the execution context handed to every tool.
 type Env struct {
 	// Root confines all filesystem access. Nothing outside it is reachable,
-	// regardless of what the model asks for.
+	// regardless of what the model asks for - except to read a file in Named.
 	Root string
+	// Named holds files the user typed by full path (NamedFiles). read_file may
+	// open exactly these outside Root; no other tool may.
+	Named []string
 	// Project identifies the project for memory purposes. Defaults to Root.
 	Project string
 	// Memory is nil when persistence is disabled, in which case the remember

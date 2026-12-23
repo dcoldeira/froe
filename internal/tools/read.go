@@ -30,7 +30,7 @@ func (Read) Schema() json.RawMessage {
 	return json.RawMessage(`{
   "type": "object",
   "properties": {
-    "path":   {"type": "string", "description": "Path relative to the project root"},
+    "path":   {"type": "string", "description": "Path relative to the project root, or the full path of a file the user named"},
     "offset": {"type": "integer", "minimum": 1, "maximum": 1000000, "description": "First line to read, 1-based"},
     "limit":  {"type": "integer", "minimum": 1, "maximum": 5000, "description": "Maximum number of lines"},
     "pages":  {"type": "string", "description": "PDF only: a page or range, like \"3\" or \"3-5\""}
@@ -49,7 +49,7 @@ func (Read) Run(ctx context.Context, args json.RawMessage, env Env) (string, err
 	if err := decode(args, &a); err != nil {
 		return "", err
 	}
-	abs, err := resolve(env, a.Path)
+	abs, err := resolveRead(env, a.Path)
 	if err != nil {
 		return "", err
 	}

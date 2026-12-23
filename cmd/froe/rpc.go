@@ -26,8 +26,9 @@ import (
 // renderer — the moment it starts making decisions, the two front ends have
 // begun to diverge (docs/ARCHITECTURE.md §8).
 type rpcHandler struct {
-	root string
-	cat  *registry.Catalogue
+	named []string // files the user has typed by full path; readable outside root
+	root  string
+	cat   *registry.Catalogue
 	// routing is on when initialize pinned no model: each Run then routes its
 	// task to a quick or careful model (resolve.Route).
 	routing  bool
@@ -129,6 +130,9 @@ func (h *rpcHandler) Run(ctx context.Context, p rpc.RunParams, emit func(rpc.Eve
 		return nil, err
 	}
 
+	// Before the editor context is added: only what the user typed counts, not a
+	// path that happens to be in the selected code.
+	h.named = append(h.named, tools.NamedFiles(task)...)
 	task = withEditorContext(task, p)
 
 	if p.Resume && h.store != nil && len(h.history) == 0 {
@@ -145,7 +149,7 @@ func (h *rpcHandler) Run(ctx context.Context, p rpc.RunParams, emit func(rpc.Eve
 		projectCtx = withMemories(projectCtx, h.store, h.root)
 	}
 
-	env := tools.Env{Root: h.root, Project: h.root}
+	env := tools.Env{Root: h.root, Project: h.root, Named: h.named}
 	if h.store != nil {
 		env.Memory = h.store
 	}
