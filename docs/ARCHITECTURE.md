@@ -150,7 +150,8 @@ A local 7B is less predictable than Claude, so gating matters more, not less.
 - A hard denylist that no config can override (`rm -rf /`, force-push to
   default branches, `sudo`, writes outside the project root). On Linux, `bash`
   commands also run with the kernel's `no_new_privs` flag (through `setpriv`),
-  so `sudo` cannot work even from a script the denylist never sees.
+  so `sudo` cannot work even from a script the denylist never sees. Text the
+  shell only passes along, such as a file being written, is not matched.
 
 ## 7. Session state
 

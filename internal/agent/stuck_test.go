@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -99,5 +100,31 @@ func TestAnEditResetsTheRepeatCounters(t *testing.T) {
 	p := &scripted{replies: []reply{read, read, {call: editCall}, read, read, {text: "done"}}}
 	if _, err := events(t, newTestAgent(t, p), "change hello to bye"); err != nil {
 		t.Fatalf("reads after an edit counted against reads before it: %v", err)
+	}
+}
+
+// Edit, test, edit, test is the work itself, not a loop, however many times the
+// same test command comes round.
+func TestTheSameTestAfterEachEditIsNotStuck(t *testing.T) {
+	check := call("t", "bash", `{"command":"cat a.txt"}`)
+	var replies []reply
+	for i := 0; i < 6; i++ {
+		args := fmt.Sprintf(`{"path":"a.txt","content":"try %d\\n"}`, i)
+		replies = append(replies, call(fmt.Sprintf("w%d", i), "write_file", args), check)
+	}
+	replies = append(replies, reply{text: "done"})
+	p := &scripted{replies: replies}
+	if _, err := events(t, newTestAgent(t, p), "make it work"); err != nil {
+		t.Fatalf("testing after each edit was called stuck: %v", err)
+	}
+}
+
+// Without an edit between them, the same command is still a loop.
+func TestTheSameCommandWithoutAnEditIsStuck(t *testing.T) {
+	check := call("t", "bash", `{"command":"cat a.txt"}`)
+	p := &scripted{replies: []reply{check, check, check, check, check}}
+	_, err := events(t, newTestAgent(t, p), "make it work")
+	if err == nil || !strings.Contains(err.Error(), "stuck: bash was called 3 times") {
+		t.Fatalf("err = %v, want a stuck abort", err)
 	}
 }

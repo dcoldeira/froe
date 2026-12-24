@@ -5,10 +5,17 @@ import (
 	"strings"
 )
 
-// runsText matches a command that executes text it is handed, so quoted text
-// beside one is not inert: bash -c '...', ssh host '...', cat <<'EOF' | sh.
-// The trailing class keeps file names such as bash.go from counting.
-var runsText = regexp.MustCompile(`(^|[\s;&|(/` + "`" + `])(bash|sh|zsh|dash|ksh|fish|eval|source|ssh|su|env|xargs|parallel|watch)([\s;&|)<]|$)`)
+// runsText matches a command that may execute text it is handed or a file just
+// written, so quoted text beside one is not inert: bash -c '...', ssh host
+// '...', cat <<'EOF' | sh, cat > x <<'EOF' then chmod +x x or ./x. The trailing
+// class keeps file names such as bash.go from counting, and ./ counts only where
+// a command starts, not in go test ./internal/tools/. go run is not here: it
+// is how a model tries out a program, and that program holding the text as a
+// string is the case this file exists for.
+var runsText = regexp.MustCompile(`(^|[\s;&|(/` + "`" + `])(` +
+	`bash|sh|zsh|dash|ksh|fish|eval|source|\.|ssh|su|env|xargs|parallel|watch|at|crontab|chmod|` +
+	`python[0-9.]*|perl|ruby|node|php|awk|gawk|make)([\s;&|)<]|$)` +
+	`|(^|[;&|(\n])\s*((time|nohup|exec|nice|timeout\s+\S+)\s+)?\./`)
 
 // executable returns command without the text the shell only passes along:
 // single-quoted strings and the bodies of heredocs with a quoted delimiter.
@@ -17,8 +24,8 @@ var runsText = regexp.MustCompile(`(^|[\s;&|(/` + "`" + `])(bash|sh|zsh|dash|ksh
 // comes back whole: refusing too much is the safe mistake here.
 //
 // Measured 2026-12-24: asked to extend the denylist, qwen4-35b-a3b wrote Go
-// test files with cat <<'EOF', their test strings held "; sudo", and froe
-// refused the same call until its loop detector ended the run.
+// files with cat <<'EOF' whose strings held "; sudo", "shutdown" and "rm -rf",
+// and froe refused to write them until its loop detector ended the run.
 func executable(command string) string {
 	out, ok := dropInert(command)
 	if !ok || runsText.MatchString(out) {

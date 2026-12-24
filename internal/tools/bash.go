@@ -44,19 +44,15 @@ var deniedPatterns = []struct {
 		"fork bomb"},
 	{regexp.MustCompile(`\bcurl\b[^|]*\|\s*(ba)?sh|\bwget\b[^|]*\|\s*(ba)?sh`),
 		"piping a download straight into a shell"},
+	// Privilege escalation reaches outside the project root, which everything
+	// else froe does is confined to. Measured 2026-09-24 under -yolo:
+	// qwen3-nothink:8b, asked to check an import, ran `sudo apt-get install`
+	// on three runs of three. It failed only because no terminal could supply
+	// a password - with cached sudo credentials it would have run. Matched in
+	// command position only, so `grep sudo notes.txt` is still allowed.
+	{regexp.MustCompile(`(^|[;&|(` + "`" + `]|\$\(|\b(xargs|env|exec|nohup|time)\s)\s*(sudo|doas)\b`),
+		"privilege escalation (sudo) - froe works inside the project; ask the user to run it"},
 }
-
-// Privilege escalation reaches outside the project root, which everything else
-// froe does is confined to. Measured 2026-09-24 under -yolo: qwen3-nothink:8b,
-// asked to check an import, ran `sudo apt-get install` on three runs of three.
-// It failed only because no terminal could supply a password - with cached sudo
-// credentials it would have run. Matched in command position only, so
-// `grep sudo notes.txt` is still allowed, and only in text the shell runs (see
-// executable), so a file that mentions sudo can be written.
-var sudoPattern = regexp.MustCompile(`(^|[;&|(` + "`" + `]|\$\(|\b(xargs|env|exec|nohup|time)\s)\s*(sudo|doas)\b`)
-
-const sudoReason = "privilege escalation (sudo) - froe works inside the project; ask the user to run it. " +
-	"If you are only writing a file that contains this text, use write_file instead of bash"
 
 // Bash runs a shell command in the project root.
 type Bash struct{}
@@ -78,17 +74,16 @@ func (Bash) Schema() json.RawMessage {
 }`)
 }
 
-// Denied reports whether a command is refused outright, and why.
+// Denied reports whether a command is refused outright, and why. Text the shell
+// would only pass along, such as a file being written, does not count: see
+// executable.
 // Exported so the permission layer can explain a refusal before prompting.
 func Denied(command string) (string, bool) {
-	normalised := strings.Join(strings.Fields(command), " ")
+	normalised := strings.Join(strings.Fields(executable(command)), " ")
 	for _, d := range deniedPatterns {
 		if d.re.MatchString(normalised) {
 			return d.reason, true
 		}
-	}
-	if sudoPattern.MatchString(strings.Join(strings.Fields(executable(command)), " ")) {
-		return sudoReason, true
 	}
 	return "", false
 }
@@ -119,7 +114,7 @@ func (Bash) Run(ctx context.Context, args json.RawMessage, env Env) (string, err
 		return "", fmt.Errorf("command is required")
 	}
 	if reason, denied := Denied(a.Command); denied {
-		return "", fmt.Errorf("refused: %s", reason)
+		return "", fmt.Errorf("refused: %s. If you are only writing a file that contains this text, use write_file instead of bash", reason)
 	}
 
 	root, err := resolve(env, ".")

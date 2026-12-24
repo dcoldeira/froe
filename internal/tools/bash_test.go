@@ -44,6 +44,16 @@ func TestDeniedRefusesTheHardDenylist(t *testing.T) {
 		"true # don't\ntrue; sudo id # won't",
 		"echo \"$(sudo id)\"",
 		"cat <<EOF\n$(sudo id)\nEOF",
+		// A file written and then run is not inert either.
+		"cat > x <<'EOF'\nrm -rf /\nEOF\nchmod +x x",
+		"cat > x <<'EOF'\nrm -rf /\nEOF\n./x",
+		"cat > x.sh <<'EOF'\nrm -rf /\nEOF\n. x.sh",
+		"cat > x <<'EOF'\nrm -rf /\nEOF\ntrue && timeout 5 ./x",
+		"python3 - <<'EOF'\nimport os; os.system('rm -rf /')\nEOF",
+		"awk 'BEGIN{system(\"rm -rf /\")}'",
+		"cat > a.txt <<'EOF'\nhello\nEOF\nrm -rf build",
+		"echo 'a'; shutdown now",
+		"rm -rf 'build'",
 		// Quoting that does not parse is judged whole.
 		"echo 'open; sudo id",
 	} {
@@ -69,6 +79,10 @@ func TestDeniedAllowsNearMisses(t *testing.T) {
 		"cat <<-'EOF' > notes.md\n\tcd /tmp && sudo make install\n\tEOF",
 		"grep -rnE '(sudo|doas)' internal/tools/bash.go",
 		"sed -i 's/x; sudo y/z/' notes.md",
+		"cat > /tmp/re.go <<'EOF'\nvar c = []string{\"shutdown now\", \"rm -rf /\", \"mkfs /dev/sda\"}\nEOF\ngo run /tmp/re.go",
+		"grep -rn 'rm -rf' scripts",
+		"cat > internal/tools/dbg_test.go <<'EOF'\npackage tools\nvar c = []string{\"echo hi; sudo cat /etc/shadow\", \"(sudo ls)\"}\nEOF\n" +
+			"go test ./internal/tools/ -run TestDebugRegex -v 2>&1 | head -20; rm internal/tools/dbg_test.go",
 	} {
 		if reason, denied := Denied(cmd); denied {
 			t.Errorf("Denied(%q) = refused (%s), want allowed", cmd, reason)

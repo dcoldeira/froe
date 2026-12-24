@@ -321,6 +321,9 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 	// here.
 	resultRepeats := map[string]int{}
 
+	// scripts counts throwaway scripts that barely differ; see nearRepeats.
+	var scripts nearRepeats
+
 	// explored is a running, deduplicated log of successful non-mutating calls,
 	// re-surfaced to the model every turn (see below) instead of relying on it
 	// to notice the repeat itself by scanning its own history. The reactive
@@ -746,6 +749,13 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 				repeatNote = hint
 			}
 
+			if n := scripts.add(call); n >= maxNearRepeats {
+				abort(fmt.Errorf("stuck: %d nearly identical scripts in a row without changing a project file", n))
+				return
+			} else if n > 0 && n%nearRepeatNudge == 0 && repeatNote == "" {
+				repeatNote = nearRepeatHint(n)
+			}
+
 			var result string
 			var denied bool
 			if evicted {
@@ -788,9 +798,16 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 					resultCache = map[string]string{}
 					resultRepeats = map[string]int{}
 					explored, exploredSeen = nil, map[string]bool{}
+					// A command counts afresh once a file has been edited: running
+					// the same tests after each fix is how the work is done.
+					// Measured 2026-12-24: qwen4-35b-a3b, edit then `go test`
+					// each turn, was aborted as stuck at the fourth test run, on
+					// two eval runs of three. A repeated EDIT still counts, so
+					// flipping one line back and forth is still caught.
+					edited := call.Name != "bash" && callPath(call.Arguments) != ""
 					for fp := range attempts {
 						name, _, _ := strings.Cut(fp, "\x00")
-						if t, ok := a.Tools.Get(name); ok && !t.Mutating() {
+						if t, ok := a.Tools.Get(name); ok && (!t.Mutating() || (edited && name == "bash")) {
 							delete(attempts, fp)
 						}
 					}
