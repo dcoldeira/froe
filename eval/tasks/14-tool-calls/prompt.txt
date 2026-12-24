@@ -1,0 +1,6 @@
+Two bugs in the OpenAI-compatible provider, both seen with Ollama:
+
+1. Ollama streams parallel tool calls whole, every one at index 0, each with its own id. We merge them into one call with arguments like {...}{...}. They must come out as separate calls, in order.
+2. When an assistant message in the history has a tool call whose arguments are not valid JSON, we send them back as they are and the server refuses the request. Send {} instead.
+
+Fix both and run the tests.

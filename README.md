@@ -146,8 +146,8 @@ the LSP pattern, so the editor and the terminal share one implementation.
 
 ## Evaluation
 
-`eval/` holds ten tasks, each scored as a **pass rate over repeats** against a
-120 s bar per run. Variance between identical runs of an agent is large enough
+`eval/` holds fourteen tasks, each scored as a **pass rate over repeats** against
+a time bar per run: 120 s, or 300 s for the four on a real codebase. Variance between identical runs of an agent is large enough
 to swamp the effect of a real fix, so one run cannot tell you whether a change
 helped.
 
@@ -156,7 +156,7 @@ bash eval/run.sh            # all tasks
 ONLY=01-fix-panic bash eval/run.sh
 ```
 
-On a laptop with an 8 GB RTX 4060 and 16 GB of RAM, 3 runs per task:
+On a laptop with an 8 GB RTX 4060 and 16 GB of RAM, tasks 01-10, 3 runs each:
 
 | Model | Runtime | Score | Suite time |
 |---|---|---|---|
@@ -167,7 +167,8 @@ On a laptop with an 8 GB RTX 4060 and 16 GB of RAM, 3 runs per task:
 
 The difference is the two tasks that locate code from a bug report: Qwen4
 passes them every time, and Qwen3-Coder answers them too early. Ten small tasks are a
-floor, not proof of the same rate on real work. Qwen4 generates ~17-22 tokens a
+floor, not proof of the same rate on real work: on tasks 11-14, real changes to
+froe itself, Qwen4 passes 9 of 12. Qwen4 generates ~17-22 tokens a
 second here. Every run,
 the tasks and the failure modes: [`eval/README.md`](eval/README.md).
 

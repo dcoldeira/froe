@@ -61,6 +61,7 @@ classify() {
   elif grep -q '^froe: .*HTTP 5[0-9][0-9]' "$out";          then echo runtime-error
   elif grep -q 'stuck:.*kept failing' "$out";              then echo stuck-failing
   elif grep -q 'stuck:.*found nothing' "$out";             then echo stuck-fruitless
+  elif grep -q 'stuck:.*nearly identical' "$out";          then echo stuck-rewriting
   elif grep -q 'stuck:' "$out";                            then echo stuck-no-progress
   elif grep -q 'stopped after .* turns' "$out";            then echo max-turns
   # The model answered, and froe caught a citation in that answer pointing at a
@@ -94,7 +95,14 @@ for task_dir in "$TASKS_DIR"/*/; do
   # approximating them with `do`.
   cmd="do"
   [ -f "$task_dir/cmd" ] && cmd="$(tr -d '[:space:]' < "$task_dir/cmd")"
-  echo "── $name ($cmd)"
+  # A task on a real repo needs more than the 120 s bar for the small ones. Its
+  # own number applies unless TIMEOUT asks for more.
+  bar="$TIMEOUT"
+  if [ -f "$task_dir/timeout" ]; then
+    own="$(tr -d '[:space:]' < "$task_dir/timeout")"
+    [ "$own" -gt "$bar" ] && bar="$own"
+  fi
+  echo "── $name ($cmd, ${bar}s)"
 
   passed=0
   secs_all=""; first_all=""; turns_all=""; modes=""
@@ -122,7 +130,7 @@ for task_dir in "$TASKS_DIR"/*/; do
     fi
 
     start=$(date +%s)
-    limit=$(( TIMEOUT + FIRST_TURN_ALLOWANCE ))
+    limit=$(( bar + FIRST_TURN_ALLOWANCE ))
     out="$( cd "$sandbox" && timeout "$limit" "$FROE" "${argv[@]}" "$prompt" 2>&1 )"
     rc=$?
     secs=$(( $(date +%s) - start ))
@@ -139,7 +147,7 @@ for task_dir in "$TASKS_DIR"/*/; do
     slow=0
     if [ "$FIRST_TURN_ALLOWANCE" -gt 0 ] && [ "$rc" != 124 ]; then
       exempt=$(( first < FIRST_TURN_ALLOWANCE ? first : FIRST_TURN_ALLOWANCE ))
-      [ $(( secs - exempt )) -gt "$TIMEOUT" ] && slow=1
+      [ $(( secs - exempt )) -gt "$bar" ] && slow=1
     fi
 
     if [ "$rc" != 124 ] && [ "$slow" = 0 ] && ( cd "$sandbox" && bash "$task_dir/verify.sh" "$sandbox/.froe-output.txt" >/dev/null 2>&1 ); then

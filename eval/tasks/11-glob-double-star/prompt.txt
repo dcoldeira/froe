@@ -1,0 +1,1 @@
+The glob tool misses files when a pattern contains more than one **. For example "**/switch/**/*.py" does not match src/qrl/switch/report.py, and it should also match switch/report.py and src/switch/sub/deep/x.py, since ** may span zero or many directories. It must still not match src/qrl/witness/report.py or src/qrl/switch/notes.md. Find the cause, fix it, and run the tests.

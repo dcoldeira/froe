@@ -1,6 +1,6 @@
 # froe evaluation harness
 
-`eval/run.sh` runs `froe` against ten small tasks, each in a throwaway git repo,
+`eval/run.sh` runs `froe` against fourteen tasks, each in a throwaway git repo,
 and grades each run by a mechanical check: code compiles, a test passes, an
 answer contains a required string. No human judgement is involved, so results
 compare across models and across changes to froe itself.
@@ -15,7 +15,7 @@ MODEL=qwen3-coder-30b-colibri FIRST_TURN_ALLOWANCE=180 ONLY=07-multi-site bash e
 | `MODEL` | froe's own pick | registry id to run |
 | `REPEATS` | `3` | runs per task; the score is a rate |
 | `ONLY` | all | run one task by directory name |
-| `TIMEOUT` | `120` | seconds per run; a run past it is a FAIL |
+| `TIMEOUT` | `120` | seconds per run; a run past it is a FAIL. A task's own `timeout` file raises it (300 for 11-14) |
 | `FIRST_TURN_ALLOWANCE` | `0` | extra seconds for the first turn only, for a runtime that reuses the prompt it holds (colibri); the turns after the first must still fit `TIMEOUT` |
 | `TURNS` | `25` | turn budget, the same as `froe do` |
 | `MODE` | `-yolo` | permission mode; each task runs in a scratch repo |
@@ -48,6 +48,17 @@ a tool meant to be used interactively, so `TIMEOUT` is a hard bar.
 | 08-large-file | `do` | change one line of a 1400-function file | only that line differs from the base commit |
 | 09-locate-wrong-path | `locate` | issue text with a wrong path and decoys | cited lines, lookalikes only under WATCH OUT |
 | 10-locate-real-shape | `locate` | a full issue-tracker report, decoy matches | cited lines, lookalikes only under WATCH OUT |
+| 11-glob-double-star | `do` | a matching bug in froe's own glob tool | hidden tests |
+| 12-edit-hint | `do` | a better error when an edit does not match | hidden tests |
+| 13-denylist-sudo | `do` | a new denylist entry, with near misses to allow | hidden tests |
+| 14-tool-calls | `do` | two bugs in the provider, one report | hidden tests |
+
+Tasks 11-14 (2026-12-24) run on froe itself, 10,000+ lines of Go, at the public
+commit before the real change or with that change taken out. They were added
+because 01-10 stopped separating models at 30/30. The sandbox has no history
+and no `eval/`, so the fix is not there to be found, and the tests that grade it
+are copied in after the run. They need a full clone, and `go` with froe's
+modules downloaded.
 
 The Python tasks (02, 06–10) share a quantum-causal-structure theme taken from
 the QRL project and use only the standard library. Every `verify.sh` was
@@ -73,11 +84,32 @@ pass count.
 | `context-overflow` | the runtime refused a prompt larger than its context |
 | `runtime-error` | the runtime answered HTTP 5xx and froe stopped |
 | `stuck-failing` / `stuck-fruitless` / `stuck-no-progress` | froe's loop detector ended the run |
+| `stuck-rewriting` | the loop detector stopped a run of nearly identical scripts |
 | `max-turns` | the turn budget ran out |
 | `withdrawn-citation` | froe caught a cited path that is not in the tree |
 | `wrong-result` | the run finished and the check failed |
 
 ## Latest results
+
+### Tasks 11-14, Qwen4-35B-A3B on llama.cpp (2026-12-24)
+
+Same model file, flags and laptop as below, 3 runs per task,
+`FIRST_TURN_ALLOWANCE=60`, on the build with the loop-detection and denylist
+changes of that day.
+
+| Task | Score | Median secs (first turn) | Median turns | Failure |
+|---|---|---|---|---|
+| 11-glob-double-star | 2/3 | 227 (16) | 23 | 1x max-turns |
+| 12-edit-hint | 3/3 | 76 (1) | 9 | |
+| 13-denylist-sudo | 2/3 | 89 (24) | 17 | 1x stuck-rewriting |
+| 14-tool-calls | 2/3 | 318 (29) | 25 | 1x max-turns |
+| **total** | **9/12** | 35m05s | | |
+
+Tasks 01-10 passed one run each on the same build.
+
+Before those changes froe itself ended runs on 13 that were going well: it
+counted `go test` after each edit as the same command repeated (two runs of
+three), and refused to write test files whose strings mentioned `sudo`.
 
 ### Qwen4-35B-A3B on llama.cpp (2026-12-23), the default
 

@@ -1,0 +1,22 @@
+package tools
+
+import "testing"
+
+func TestFroeEvalGlob(t *testing.T) {
+	for _, c := range []struct {
+		pattern, name string
+		want          bool
+	}{
+		{"**/switch/**/*.py", "src/qrl/switch/report.py", true},
+		{"**/switch/**/*.py", "switch/report.py", true},
+		{"**/switch/**/*.py", "src/switch/sub/deep/x.py", true},
+		{"**/switch/**/*.py", "src/qrl/witness/report.py", false},
+		{"**/switch/**/*.py", "src/qrl/switch/notes.md", false},
+		{"**/*.go", "main.go", true},
+		{"cmd/*.go", "cmd/froe/main.go", false},
+	} {
+		if got := matchGlob(c.pattern, c.name); got != c.want {
+			t.Errorf("matchGlob(%q, %q) = %v, want %v", c.pattern, c.name, got, c.want)
+		}
+	}
+}

@@ -11,7 +11,10 @@ Qwen3-Coder-30B-A3B (`eval/README.md`). Its server flags are the model's
 `start_args` in `models.toml`.
 
 To do:
-- Harder eval tasks: at 30/30 the suite cannot show a further improvement.
+- ~~Harder eval tasks~~ Done 2026-12-24: 11-14, real changes to froe itself.
+- `glob` still misses a wildcard directory before a second `**`:
+  `src/**/mod*/**/*.go` does not match `src/a/mod1/c/x.go`, because the text
+  before a `**` is compared literally.
 - Measure thinking `off` and `high`, and the model's built-in speculative
   decoding (`--spec-type draft-mtp`), which costs VRAM.
 - Froe sends temperature 0.2; Qwen recommends 1.0 with thinking. Measure it.
