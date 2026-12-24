@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -43,15 +44,19 @@ var deniedPatterns = []struct {
 		"fork bomb"},
 	{regexp.MustCompile(`\bcurl\b[^|]*\|\s*(ba)?sh|\bwget\b[^|]*\|\s*(ba)?sh`),
 		"piping a download straight into a shell"},
-	// Privilege escalation reaches outside the project root, which everything
-	// else froe does is confined to. Measured 2026-09-24 under -yolo:
-	// qwen3-nothink:8b, asked to check an import, ran `sudo apt-get install`
-	// on three runs of three. It failed only because no terminal could supply
-	// a password - with cached sudo credentials it would have run. Matched in
-	// command position only, so `grep sudo notes.txt` is still allowed.
-	{regexp.MustCompile(`(^|[;&|(` + "`" + `]|\$\(|\b(xargs|env|exec|nohup|time)\s)\s*(sudo|doas)\b`),
-		"privilege escalation (sudo) - froe works inside the project; ask the user to run it"},
 }
+
+// Privilege escalation reaches outside the project root, which everything else
+// froe does is confined to. Measured 2026-09-24 under -yolo: qwen3-nothink:8b,
+// asked to check an import, ran `sudo apt-get install` on three runs of three.
+// It failed only because no terminal could supply a password - with cached sudo
+// credentials it would have run. Matched in command position only, so
+// `grep sudo notes.txt` is still allowed, and only in text the shell runs (see
+// executable), so a file that mentions sudo can be written.
+var sudoPattern = regexp.MustCompile(`(^|[;&|(` + "`" + `]|\$\(|\b(xargs|env|exec|nohup|time)\s)\s*(sudo|doas)\b`)
+
+const sudoReason = "privilege escalation (sudo) - froe works inside the project; ask the user to run it. " +
+	"If you are only writing a file that contains this text, use write_file instead of bash"
 
 // Bash runs a shell command in the project root.
 type Bash struct{}
@@ -82,7 +87,25 @@ func Denied(command string) (string, bool) {
 			return d.reason, true
 		}
 	}
+	if sudoPattern.MatchString(strings.Join(strings.Fields(executable(command)), " ")) {
+		return sudoReason, true
+	}
 	return "", false
+}
+
+// shellArgv is how a command is started. On Linux it goes through setpriv, which
+// sets the kernel's no_new_privs flag: sudo, doas and any other setuid program
+// then cannot raise privileges, however the command or a script it runs spells
+// them. The denylist above reads text and can miss one; this cannot. Without
+// setpriv (macOS, a minimal container) the denylist is all there is.
+func shellArgv(command string) []string {
+	argv := []string{"bash", "-c", command}
+	if runtime.GOOS == "linux" {
+		if path, err := exec.LookPath("setpriv"); err == nil {
+			return append([]string{path, "--no-new-privs", "--"}, argv...)
+		}
+	}
+	return argv
 }
 
 func (Bash) Run(ctx context.Context, args json.RawMessage, env Env) (string, error) {
@@ -107,7 +130,8 @@ func (Bash) Run(ctx context.Context, args json.RawMessage, env Env) (string, err
 	ctx, cancel := context.WithTimeout(ctx, bashTimeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "bash", "-c", a.Command)
+	argv := shellArgv(a.Command)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = root
 
 	var out bytes.Buffer

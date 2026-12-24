@@ -148,7 +148,9 @@ A local 7B is less predictable than Claude, so gating matters more, not less.
   literal command shown.
 - Per-project allowlists in `FROE.md` for the commands you always approve.
 - A hard denylist that no config can override (`rm -rf /`, force-push to
-  default branches, writes outside the project root).
+  default branches, `sudo`, writes outside the project root). On Linux, `bash`
+  commands also run with the kernel's `no_new_privs` flag (through `setpriv`),
+  so `sudo` cannot work even from a script the denylist never sees.
 
 ## 7. Session state
 
