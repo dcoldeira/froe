@@ -401,13 +401,8 @@ func (s *screen) redraw(out string) {
 		lines = append(lines, s.partial)
 		partialRows = visibleRows(s.partial, w)
 	}
-	switch {
-	case s.asking != nil:
-		lines = append(lines, s.st.yellow("  allow? [y]es / [n]o / [a]lways this tool"))
-	case s.running:
-		secs := int(time.Since(s.started).Seconds())
-		lines = append(lines, s.st.yellow(spinFrames[s.spin%len(spinFrames)])+
-			s.st.dim(fmt.Sprintf(" working · %ds · ctrl+c to stop", secs)))
+	if l := s.statusLine(w); l != "" {
+		lines = append(lines, l)
 	}
 	for _, q := range s.queue {
 		first, _, _ := strings.Cut(q, "\n")
@@ -443,6 +438,21 @@ func (s *screen) redraw(out string) {
 	fmt.Fprint(s.tty, b.String())
 }
 
+// statusLine is the approval question or the spinner, cut to one row: a line
+// that wrapped would leave the cursor a row short, and every tick would then
+// print another copy instead of replacing the last one.
+func (s *screen) statusLine(w int) string {
+	switch {
+	case s.asking != nil:
+		return s.st.yellow(fitWidth("  allow? [y]es / [n]o / [a]lways this tool", w-1))
+	case s.running:
+		secs := int(time.Since(s.started).Seconds())
+		return s.st.yellow(spinFrames[s.spin%len(spinFrames)]) +
+			s.st.dim(fitWidth(fmt.Sprintf(" working · %ds · ctrl+c to stop", secs), w-2))
+	}
+	return ""
+}
+
 // box draws rule, text rows, rule, hint in at most room rows, and says where
 // the cursor goes within it.
 func (s *screen) box(w, room int) ([]string, cell) {
@@ -476,11 +486,11 @@ func (s *screen) box(w, room int) ([]string, cell) {
 	var hint string
 	switch {
 	case s.ed.armed:
-		hint = s.st.yellow("  press ctrl+c again to exit")
+		hint = s.st.yellow(fitWidth("  press ctrl+c again to exit", w-1))
 	case s.running:
-		hint = s.st.dim("  enter queues the next prompt · shift+enter newline")
+		hint = s.st.dim(fitWidth("  enter queues the next prompt · shift+enter newline", w-1))
 	default:
-		hint = s.st.dim("  enter send · shift+enter newline · ctrl+d exit")
+		hint = s.st.dim(fitWidth("  enter send · shift+enter newline · ctrl+d exit", w-1))
 	}
 	lines = append(lines, hint)
 	return lines, cell{1 + cur.row - first, 2 + cur.col}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/dcoldeira/froe/internal/perms"
 )
@@ -50,5 +51,26 @@ func TestApprovalKeys(t *testing.T) {
 	// "allow?" for an rm expecting yes (2026-11-07).
 	if _, ok := answerKey(key{kind: kEnter}); ok {
 		t.Error("Enter answered the question")
+	}
+}
+
+// redraw counts each of these lines as one row. In a 49-column window the
+// running hint (52 columns) wrapped, and every spinner tick printed a new
+// "working" line under the last (2026-12-27).
+func TestLiveAreaLinesFitNarrowWindows(t *testing.T) {
+	for _, w := range []int{20, 30, 49, 80} {
+		idle := &screen{fd: -1, st: style{on: true}}
+		armed := &screen{fd: -1, st: style{on: true}}
+		armed.ed.armed = true
+		running := &screen{fd: -1, st: style{on: true}, running: true, started: time.Now()}
+		asking := &screen{fd: -1, st: style{on: true}, asking: make(chan perms.Decision)}
+		for name, s := range map[string]*screen{"idle": idle, "armed": armed, "running": running, "asking": asking} {
+			lines, _ := s.box(w, 20)
+			for _, l := range append(lines, s.statusLine(w)) {
+				if n := visibleWidth(l); n > w {
+					t.Errorf("%s at width %d: %d columns: %q", name, w, n, l)
+				}
+			}
+		}
 	}
 }
