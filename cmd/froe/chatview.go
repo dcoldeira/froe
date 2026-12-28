@@ -231,6 +231,7 @@ func (v *chatView) nudge(kind, text string) {
 		"(verify)": "not checked", "(apply)": "not applied", "(retry)": "retry",
 		"(leftovers)": "still matching", "(evidence)": "no evidence yet",
 		"(checklist)": "not finished", "(parse)": "unreadable tool call", "(done)": "done",
+		"(compile)": "does not compile yet",
 	}[kind]
 	if label == "" {
 		label = strings.Trim(kind, "()")

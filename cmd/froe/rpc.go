@@ -176,6 +176,7 @@ func (h *rpcHandler) Run(ctx context.Context, p rpc.RunParams, emit func(rpc.Eve
 		ContextWindow:       window,
 		PrefixReuse:         h.choice.Runtime.PrefixReuse,
 		RequireEvidence:     class == resolve.RouteCareful && !resolve.AsksForChange(task),
+		WantsEdit:           resolve.AsksForChange(task),
 	}
 
 	var (

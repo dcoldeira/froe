@@ -170,6 +170,7 @@ func runDo(ctx context.Context, args []string) error {
 		System:              sys,
 		Context:             projectCtx,
 		ApplyEdits:          true,
+		WantsEdit:           resolve.AsksForChange(task),
 	}
 
 	strategy := choice.Model.ToolStrategy

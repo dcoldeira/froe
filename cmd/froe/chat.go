@@ -315,7 +315,8 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 		m.choice = choice
 		a.Model = m.model()
 		scr.setInfo(m.label(), prettyDir(cwd))
-		a.RequireEvidence = class == resolve.RouteCareful && !resolve.AsksForChange(line)
+		a.WantsEdit = resolve.AsksForChange(line)
+		a.RequireEvidence = class == resolve.RouteCareful && !a.WantsEdit
 
 		// Build the project context ONCE and reuse it verbatim.
 		//

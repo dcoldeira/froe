@@ -206,6 +206,9 @@ type Agent struct {
 	// recall - a count, a complete list, a name to confirm. A run that answers
 	// it without one tool call is sent back once to check.
 	RequireEvidence bool
+	// WantsEdit marks a task that asks for files to be changed. A run that is
+	// still only reading halfway through its turns is told to make the change.
+	WantsEdit bool
 	// ContextWindow is the window the runtime actually serves, from
 	// effectiveContext. Zero falls back to the registry's CtxMax, which is
 	// what the model supports, not what is loaded.
@@ -434,6 +437,9 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 			if len(held) > 0 {
 				notes = append(notes, "Already explored, do not repeat unless you need a different "+
 					"part of the same file/output:\n- "+strings.Join(held, "\n- "))
+			}
+			if a.WantsEdit && len(m.FilesChanged) == 0 && (turn == maxTurns/2+1 || turn == maxTurns*3/4) {
+				notes = append(notes, editNowNote(turn, maxTurns))
 			}
 			if formatHint != "" {
 				notes = append(notes, formatHint)
@@ -931,6 +937,17 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 				}
 			}
 
+			// Plain code finds a missing import faster than a turn of the model.
+			if t, ok := a.Tools.Get(call.Name); ok && !failed && t.Mutating() && callPath(call.Arguments) != "" {
+				if errs := tools.CompileCheck(ctx, a.Env, callPath(call.Arguments)); errs != "" {
+					note := compileNote + errs
+					if !emit(Event{Kind: KindToolResult, Tool: "(compile)", Result: errs}) {
+						return
+					}
+					result += "\n\n" + note
+				}
+			}
+
 			if repeatNote != "" {
 				result += "\n\n" + repeatNote
 			}
@@ -1156,6 +1173,21 @@ func withNote(msgs []provider.Message, note string) []provider.Message {
 	}
 	return append(out, provider.Message{Role: provider.RoleUser, Content: note})
 }
+
+// editNowNote is for a run that has only read so far. Measured 2026-12-28, eval
+// task 15, nine runs at low effort: five wrote the fix, most of them so late that
+// no turns were left to get the test right, and the others were still reading.
+func editNowNote(turn, maxTurns int) string {
+	return fmt.Sprintf("This is turn %d of %d and no file has been changed yet. If you know what to change, make "+
+		"that edit now, then run the tests: you can look up the rest afterwards. If you do not, look up only the "+
+		"one thing you are missing.", turn, maxTurns)
+}
+
+// compileNote goes with the errors tools.CompileCheck found after an edit. A
+// change across several files does not compile until the last one, so it is a
+// report and not a failure.
+const compileNote = "The edit was made. froe compiled the result and it has errors " +
+	"(fix them now, unless your next edit does):\n"
 
 // exploredCall is one entry of the "already explored" reminder and the result
 // it stands for.
