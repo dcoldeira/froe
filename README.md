@@ -5,8 +5,8 @@
 <h1 align="center">froe</h1>
 
 <p align="center">
-  <em>An open-source coding agent that runs on your own machine.<br>
-  Terminal and Neovim, open models, and no source code leaving the machine.</em>
+  <em>An open-source, local-first coding agent for the terminal and Neovim.<br>
+  Runs Qwen4-35B-A3B on an 8 GB GPU with llama.cpp, and no source code leaves the machine.</em>
 </p>
 
 <p align="center">
@@ -20,8 +20,8 @@
 ---
 
 Froe reads, edits and runs code in your project, the way a hosted coding agent
-does, but the model runs on your own hardware: an open model on an open runtime
-([llama.cpp](https://github.com/ggml-org/llama.cpp) by default). Plain Go code
+does, but the model runs on your own hardware: Qwen4-35B-A3B on
+[llama.cpp](https://github.com/ggml-org/llama.cpp) by default, both open. Plain Go code
 checks the model's work wherever it can, and every edit, command and web search
 waits for your approval.
 
@@ -33,8 +33,9 @@ waits for your approval.
   is open source, and nothing local falls back to a hosted model unless you say so.
 - **Plain code checks the model.** After the model answers, deterministic Go
   verifies what it can, and the model never writes a git command.
-- **Measured on an ordinary laptop.** 24 of 30 eval runs pass in about 15
-  minutes on an 8 GB GPU with 16 GB of RAM. [The numbers](#evaluation).
+- **Measured on an ordinary laptop.** On an 8 GB GPU with 16 GB of RAM, all
+  30 runs of the ten small eval tasks pass, in about 12 minutes, and 9 of 12 runs
+  on real changes to froe itself. [The numbers](#evaluation).
 - **No model is compiled in.** The best local model changes every few months, so
   models are registry entries, hardware is detected, and `froe doctor` reports
   what a machine can actually run.
@@ -116,7 +117,8 @@ from **deterministic Go that checks the model's answer once it has finished**.
 cited, and reports the lines it missed. That costs no turns and no tokens, and
 most of `locate`'s reliability came from it rather than from anything the model
 was told. Measured on a fixture built at the real thing's difficulty — 405 Python
-files, an 1876-line target, four decoys that all match the obvious glob:
+files, an 1876-line target, four decoys that all match the obvious glob
+(September 2026, on Bonsai-27B, before Qwen4 became the default):
 
 | | pass rate (3 repeats) | median turns |
 |---|---|---|
@@ -156,21 +158,18 @@ bash eval/run.sh            # all tasks
 ONLY=01-fix-panic bash eval/run.sh
 ```
 
-On a laptop with an 8 GB RTX 4060 and 16 GB of RAM, tasks 01-10, 3 runs each:
+Qwen4-35B-A3B (the default model, thinking effort low) on llama.cpp, on a laptop
+with an 8 GB RTX 4060 and 16 GB of RAM, 3 runs per task:
 
-| Model | Runtime | Score | Suite time |
-|---|---|---|---|
-| **Qwen4 35B-A3B** (default, thinking low) | **llama.cpp** | **30/30** | **12m06s** |
-| Qwen3-Coder 30B-A3B | llama.cpp | 24/30 | 15m13s |
-| Qwen3-Coder 30B-A3B, same file | colibri | 16/30 | 62m55s |
-| Ministral 3 8B | Ollama | 19/30 | 6m24s |
+| Tasks | Score | Suite time |
+|---|---|---|
+| 01-10, small tasks | **30/30** | 12m06s |
+| 11-14, real changes to froe itself | **9/12** | 35m05s |
 
-The difference is the two tasks that locate code from a bug report: Qwen4
-passes them every time, and Qwen3-Coder answers them too early. Ten small tasks are a
-floor, not proof of the same rate on real work: on tasks 11-14, real changes to
-froe itself, Qwen4 passes 9 of 12. Qwen4 generates ~17-22 tokens a
-second here. Every run,
-the tasks and the failure modes: [`eval/README.md`](eval/README.md).
+Ten small tasks are a floor, not proof of the same rate on real work; 11-14 are
+closer to that. Qwen4 generates ~17-22 tokens a second here. Every run, the
+failure modes, and the models and runtimes measured before this one:
+[`eval/README.md`](eval/README.md).
 
 ## Status, honestly
 
@@ -182,8 +181,7 @@ In daily use: `froe commit` drives the releases of
 [QRL](https://github.com/entangledcode/qrl) and [Bell](https://bell.entangledcode.dev),
 the two projects it was built to develop, and froe is developed with froe.
 
-llama.cpp has been the default runtime since 2026-11-06, measured against
-colibri on the same model file. colibri stays supported, and two fixes found
+llama.cpp is the default runtime. colibri stays supported, and two fixes found
 while building froe around it are merged upstream
 ([#2535](https://github.com/JustVugg/colibri/pull/2535),
 [#2537](https://github.com/JustVugg/colibri/pull/2537)). Open work is in
