@@ -1,0 +1,1 @@
+An exec handler that loops over its environment with "for range hc.Env.Each" and breaks out of the loop early crashes with "range function continued iteration after function for loop body returned false". Breaking out must simply stop the loop. Find the cause and fix it.

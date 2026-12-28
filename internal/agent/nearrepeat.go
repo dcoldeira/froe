@@ -85,5 +85,6 @@ func (n *nearRepeats) add(call provider.ToolCall) int {
 func nearRepeatHint(count int) string {
 	return fmt.Sprintf("This is script %d in a row that is nearly the same as the one before, and no project file has "+
 		"changed in between. Another variant will not tell you more. Compare the output you have with what you expected, "+
-		"character by character including spaces, change the project file with edit_file, and run the project's own tests.", count)
+		"character by character including spaces, change the project file with edit_file, and run the project's own tests. If the task is not about "+
+		"this project's files, stop and tell the user what you have found so far.", count)
 }

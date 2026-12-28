@@ -1,0 +1,8 @@
+I want to understand what this code does with recursion before I rely on it. A function is decorated with cachetools.cached and a condition (but info is not used). While it is computing the result for some arguments, it calls itself, in the same thread, with the same arguments. Nothing is cached yet.
+
+Does the inner call wait forever? If not, does it run the function body again? Is the result of the inner call stored in the cache by the inner call itself? Which class's __call__ method contains this logic? Do not change any file. End your answer with exactly these lines, filled in:
+
+DEADLOCK: <yes or no>
+RUNS BODY AGAIN: <yes or no>
+INNER CALL STORES RESULT: <yes or no>
+CLASS: <name of the class>

@@ -1,0 +1,1 @@
+relativedelta(yearday=366) gives the wrong date in a leap year: date(2024, 1, 1) + relativedelta(yearday=366) is December 30, the same as yearday=365. It should be December 31. Every other yearday is right and must stay right, in leap years and in common years. Find the cause and fix it.

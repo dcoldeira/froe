@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -125,7 +126,14 @@ func (Bash) Run(ctx context.Context, args json.RawMessage, env Env) (string, err
 	ctx, cancel := context.WithTimeout(ctx, bashTimeout)
 	defer cancel()
 
-	argv := shellArgv(a.Command)
+	command, statuses := a.Command, ""
+	if f, err := os.CreateTemp("", "froe-pipe-*"); err == nil {
+		f.Close()
+		statuses = f.Name()
+		defer os.Remove(statuses)
+		command = withPipeStatus(a.Command, statuses)
+	}
+	argv := shellArgv(command)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = root
 
@@ -155,7 +163,12 @@ func (Bash) Run(ctx context.Context, args json.RawMessage, env Env) (string, err
 		return "", runErr
 	}
 	if text == "" {
-		return "(no output)", nil
+		text = "(no output)"
+	}
+	if statuses != "" {
+		if status, program := hiddenFailure(a.Command, statuses); status != 0 {
+			return hiddenFailureNote(status, program) + text, nil
+		}
 	}
 	return text, nil
 }

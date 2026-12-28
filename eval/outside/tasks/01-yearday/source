@@ -1,0 +1,3 @@
+repo=dateutil/dateutil
+fix=d23ff760f8448b51579016d96f39590018445724
+kind=fix

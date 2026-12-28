@@ -1,0 +1,1 @@
+The action of one command can run another, separate command with its own context: inner.Run(ctx, []string{"inner", "--version"}). If inner has a Version, this should print inner's version. Instead --version is accepted but ignored, and inner's action runs. Find the cause and fix it.

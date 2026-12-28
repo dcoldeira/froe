@@ -1,0 +1,6 @@
+I need to know how this library reads an ambiguous date before I use it on real data. What date does dateutil.parser.parse("10-09-03") return by default, with dayfirst=True, and with yearfirst=True? Which method decides the order? Do not change any file. End your answer with exactly these lines, with dates as YYYY-MM-DD:
+
+DEFAULT: <date>
+DAYFIRST: <date>
+YEARFIRST: <date>
+METHOD: <name of the method>

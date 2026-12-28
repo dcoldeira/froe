@@ -332,7 +332,7 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 	// before it re-asks. Keyed on the same fingerprint as `attempts` so a
 	// reworded-but-identical call (different glob pattern, same directory)
 	// still shows up once results land, not just once arguments match.
-	var explored []string
+	var explored []exploredCall
 	exploredSeen := map[string]bool{}
 
 	// resultCache holds the real result of a non-mutating call's first
@@ -421,14 +421,26 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 		// Appended to a copy, never to msgs itself: it must stay at the tail
 		// every turn (recency matters for a small model's attention) and must
 		// never accumulate as permanent history the way a nudge message does.
-		var notes []string
-		if len(explored) > 0 {
-			notes = append(notes, "Already explored, do not repeat unless you need a different "+
-				"part of the same file/output:\n- "+strings.Join(explored, "\n- "))
+		remind := func() []string {
+			var notes []string
+			// Only what the model can still see: told not to repeat a read whose
+			// result fitContext has dropped, it would have to work without it.
+			var held []string
+			for _, e := range explored {
+				if stillHeld(msgs, e.result) {
+					held = append(held, e.entry)
+				}
+			}
+			if len(held) > 0 {
+				notes = append(notes, "Already explored, do not repeat unless you need a different "+
+					"part of the same file/output:\n- "+strings.Join(held, "\n- "))
+			}
+			if formatHint != "" {
+				notes = append(notes, formatHint)
+			}
+			return notes
 		}
-		if formatHint != "" {
-			notes = append(notes, formatHint)
-		}
+		notes := remind()
 
 		// Everything else the request carries counts against the same window:
 		// the notes about to be added, and the tool definitions.
@@ -437,6 +449,7 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 			overhead += toolDefTokens(a.Tools)
 		}
 		a.fitContext(msgs, protect, overhead)
+		notes = remind() // without what was just dropped
 
 		reqMsgs := msgs
 		for _, n := range notes {
@@ -743,6 +756,10 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 					hint = fmt.Sprintf(
 						"You already called %s with exactly these arguments and it failed. "+
 							"Do not repeat it. Use glob to discover the real paths first.", call.Name)
+					if call.Name == "bash" {
+						hint = "You already ran exactly this command and it failed. It will fail the same way again. " +
+							"Read the error, then change the command, take another approach, or stop and say what you found."
+					}
 				}
 				// Carried on this call's own result: a user message between a
 				// tool call and its result is refused by strict templates.
@@ -776,13 +793,16 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 				}
 			}
 			m.ToolCalls++
-			if denied {
+			// A command that exits non-zero did run, so it is not denied, but it
+			// did fail. Seen 2026-12-28: a script with a bug was run three times,
+			// and the model was told each time that it had succeeded.
+			failed := denied || (call.Name == "bash" && strings.HasPrefix(result, "exit status "))
+			if failed {
 				m.ToolErrors++
 			}
-			attempts[fingerprint] = callAttempt{count: prior.count + 1, failed: denied}
+			attempts[fingerprint] = callAttempt{count: prior.count + 1, failed: failed}
 			lastDone = ""
-			if !denied && !strings.HasPrefix(result, "exit status ") &&
-				!strings.HasPrefix(result, "(identical to a call") {
+			if !failed && !strings.HasPrefix(result, "(identical to a call") {
 				lastDone = fingerprint
 			}
 
@@ -841,7 +861,7 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 
 					if !exploredSeen[fingerprint] {
 						exploredSeen[fingerprint] = true
-						explored = append(explored, exploredEntry(call))
+						explored = append(explored, exploredCall{exploredEntry(call), result})
 						if len(explored) > maxExploredEntries {
 							explored = explored[len(explored)-maxExploredEntries:]
 						}
@@ -884,7 +904,16 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 					if !fruitless {
 						rk = call.Name + "\x00" + key
 					}
-					resultRepeats[rk]++
+					// The same result again is no loop if fitContext dropped the
+					// last copy: the model needs it back. Measured 2026-12-28,
+					// eval task 15: qwen4-35b-a3b was stopped here on 4 runs of
+					// 6, with the cause found and the fix described, for
+					// re-reading files froe had dropped.
+					if fruitless || resultRepeats[rk] == 0 || stillHeld(msgs, result) {
+						resultRepeats[rk]++
+					} else if repeatNote == "" {
+						repeatNote = droppedAndBack
+					}
 					if n := resultRepeats[rk]; n >= limit {
 						err := fmt.Errorf(
 							"stuck: %s returned the same result %d times despite differently worded arguments - no new information is being found",
@@ -1128,6 +1157,16 @@ func withNote(msgs []provider.Message, note string) []provider.Message {
 	return append(out, provider.Message{Role: provider.RoleUser, Content: note})
 }
 
+// exploredCall is one entry of the "already explored" reminder and the result
+// it stands for.
+type exploredCall struct{ entry, result string }
+
+// droppedAndBack goes with a result served again because it had been dropped.
+// Reading everything once more before each step is how a run spends its turns
+// without an edit, so it asks for the edit when the model is ready for one.
+const droppedAndBack = "(You had this before; it was dropped to make room, and may be again. " +
+	"If you already know what to change, make that edit now, before reading anything else.)"
+
 // stillHeld reports whether a tool result is still in the conversation as it
 // was returned, rather than replaced by fitContext. A kept note may follow it
 // (withNoteKept), so the result only has to open the message.
@@ -1332,6 +1371,14 @@ func (a *Agent) fitContext(msgs []provider.Message, protect map[int]bool, overhe
 		total += messageTokens(m)
 	}
 
+	// What the model asked for in its last turn, it has not read yet. Dropping
+	// that makes it ask again, for the same result: measured 2026-12-28, eval
+	// task 15, a loop that ended 4 runs of 6. It goes only when nothing else can.
+	fresh := len(msgs)
+	for i := len(msgs) - 1; i >= 0 && msgs[i].Role == provider.RoleTool; i-- {
+		fresh = i
+	}
+
 	target := budget
 	if a.PrefixReuse && total > budget {
 		target = int(float64(budget) * prefixReuseLowWater)
@@ -1349,6 +1396,8 @@ func (a *Agent) fitContext(msgs []provider.Message, protect map[int]bool, overhe
 		// fell back to the path in the issue — which does not exist — with an
 		// invented line number.
 		//
+		// Results the model has not read yet come last (fresh, above).
+		//
 		// Biggest-first frees the most space per drop AND keeps the dense,
 		// high-value results. It also needs fewer drops, so fewer rewrites of
 		// the prompt prefix.
@@ -1356,6 +1405,9 @@ func (a *Agent) fitContext(msgs []provider.Message, protect map[int]bool, overhe
 		for i, m := range msgs {
 			if protect[i] || m.Role != provider.RoleTool || m.Content == droppedToolResult {
 				continue
+			}
+			if i >= fresh && shrink != -1 {
+				break
 			}
 			if n := estimateTokens(m.Content); n > largest {
 				shrink, largest = i, n

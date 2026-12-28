@@ -1,0 +1,1 @@
+Two problems with lowercase letters in times, although matching is meant to ignore case. parse('{:tt}', '03:00 pm')[0] gives 03:00 instead of 15:00, and '12:30 am' gives 12:30 instead of 00:30. And parse('{:ti}', '2023-01-15T10:30:00z') crashes with a ValueError, while a capital Z works. Fix both.

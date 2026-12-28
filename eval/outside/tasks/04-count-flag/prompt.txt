@@ -1,0 +1,1 @@
+A count flag loses its value when it is given something invalid. After parsing -vv the count is 2. Calling Set("verbose", "invalid") on the flag set returns an error, as it should, but the count is then 0. A value that is rejected must leave the count as it was. Fix it.

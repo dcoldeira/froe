@@ -5,8 +5,8 @@
 <h1 align="center">froe</h1>
 
 <p align="center">
-  <em>An open-source, local-first coding agent for the terminal and Neovim.<br>
-  Runs Qwen4-35B-A3B on an 8 GB GPU with llama.cpp, and no source code leaves the machine.</em>
+  <em>A local-first coding agent that keeps the developer in control.<br>
+  Terminal and Neovim, Qwen4-35B-A3B on an 8 GB GPU with llama.cpp. It works with the network down.</em>
 </p>
 
 <p align="center">
@@ -25,6 +25,24 @@ does, but the model runs on your own hardware: Qwen4-35B-A3B on
 checks the model's work wherever it can, and every edit, command and web search
 waits for your approval.
 
+## What it is for
+
+Froe is a hand tool, not an autopilot. It is for developers who want help with
+their code and still want to understand it.
+
+- **You stay the author.** Froe helps you find your way around code, explains it,
+  and proposes small changes as diffs you read before they happen. Code that only
+  an AI can still follow is code you no longer own.
+- **It works when the cloud does not.** An outage, a cyber attack, a blocked
+  account or no connection at all: the model, the runtime and froe are on your
+  machine. Only web search needs the network.
+- **It is not a vibe-coding tool.** If you want whole features written while you
+  look away, the hosted agents do that better.
+
+It was made to help develop [QRL](https://github.com/entangledcode/qrl), a
+relations-first quantum programming language, and that is still where it earns
+its keep.
+
 <p align="center">
   <img src="assets/froe-session.png" alt="A froe session: the model reads calc.go and its test, explains why Average panics on an empty slice, and proposes a three-line guard as a diff waiting for approval.">
 </p>
@@ -42,9 +60,9 @@ waits for your approval.
 - **One binary, two clients.** The terminal and Neovim share one agent, one
   permission gate and one session store.
 
-A froe is a riving tool: you set the blade on the end grain and strike it, and
-the wood splits along its own grain. The tool supplies the edge; you decide
-where the stroke lands.
+The name fits the idea. A froe is a riving tool: you set the blade on the end
+grain and strike it, and the wood splits along its own grain. The tool supplies
+the edge; you decide where the stroke lands.
 
 ## Install
 
@@ -152,8 +170,8 @@ the LSP pattern, so the editor and the terminal share one implementation.
 
 ## Evaluation
 
-`eval/` holds fourteen tasks, each scored as a **pass rate over repeats** against
-a time bar per run: 120 s, or 300 s for the four on a real codebase. Variance between identical runs of an agent is large enough
+`eval/` holds fifteen tasks, each scored as a **pass rate over repeats** against
+a time bar per run: 120 s, or 300 s for the five on a real codebase. Variance between identical runs of an agent is large enough
 to swamp the effect of a real fix, so one run cannot tell you whether a change
 helped.
 
@@ -182,8 +200,8 @@ macOS and Windows, but neither has been run end to end; on Windows, use WSL2
 for now.
 
 In daily use: `froe commit` drives the releases of
-[QRL](https://github.com/entangledcode/qrl) and [Bell](https://bell.entangledcode.dev),
-the two projects it was built to develop, and froe is developed with froe.
+[QRL](https://github.com/entangledcode/qrl), the project it was made for, and
+[Bell](https://bell.entangledcode.dev), and froe is used on its own code.
 
 llama.cpp is the default runtime. colibri stays supported, and two fixes found
 while building froe around it are merged upstream

@@ -1,6 +1,6 @@
 # froe evaluation harness
 
-`eval/run.sh` runs `froe` against fourteen tasks, each in a throwaway git repo,
+`eval/run.sh` runs `froe` against fifteen tasks, each in a throwaway git repo,
 and grades each run by a mechanical check: code compiles, a test passes, an
 answer contains a required string. No human judgement is involved, so results
 compare across models and across changes to froe itself.
@@ -16,7 +16,7 @@ MODEL=qwen3-coder-30b-colibri FIRST_TURN_ALLOWANCE=180 ONLY=07-multi-site bash e
 | `EFFORT` | the model's own | how much the model thinks, on the `do` tasks (qwen4: `off`, `low`, `high`, `xhigh`) |
 | `REPEATS` | `3` | runs per task; the score is a rate |
 | `ONLY` | all | run one task by directory name |
-| `TIMEOUT` | `120` | seconds per run; a run past it is a FAIL. A task's own `timeout` file raises it (300 for 11-14) |
+| `TIMEOUT` | `120` | seconds per run; a run past it is a FAIL. A task's own `timeout` file raises it (300 for 11-15) |
 | `FIRST_TURN_ALLOWANCE` | `0` | extra seconds for the first turn only, for a runtime that reuses the prompt it holds (colibri); the turns after the first must still fit `TIMEOUT` |
 | `TURNS` | `25` | turn budget, the same as `froe do` |
 | `MODE` | `-yolo` | permission mode; each task runs in a scratch repo |
@@ -53,8 +53,9 @@ a tool meant to be used interactively, so `TIMEOUT` is a hard bar.
 | 12-edit-hint | `do` | a better error when an edit does not match | hidden tests |
 | 13-denylist-sudo | `do` | a new denylist entry, with near misses to allow | hidden tests |
 | 14-tool-calls | `do` | two bugs in the provider, one report | hidden tests |
+| 15-failed-command | `do` | a real bug from a stuck session, described by its symptoms | hidden tests |
 
-Tasks 11-14 (2026-12-24) run on froe itself, 10,000+ lines of Go, at the public
+Tasks 11-14 (2026-12-24) and 15 (2026-12-28) run on froe itself, 10,000+ lines of Go, at the public
 commit before the real change or with that change taken out. They were added
 because 01-10 stopped separating models at 30/30. The sandbox has no history
 and no `eval/`, so the fix is not there to be found, and the tests that grade it
@@ -71,6 +72,43 @@ froe adds context after the answer (AROUND THOSE LINES, ALSO MATCHING). On
 2026-09-24 grading the whole output let that context pass runs, and one model
 scored 6/10 where the truth was 4/10. froe's LINE NUMBERS CORRECTED section is
 the exception and is graded, because froe checked it against the file.
+
+## Outside tasks: froe against other agents
+
+`eval/outside/` asks whether froe is any better than another agent with the same
+model, on projects neither was tuned on. The tasks above cannot say
+that: froe was developed against them.
+
+```bash
+bash eval/outside/selftest.sh     # check the graders; no model needed
+bash eval/outside/run.sh          # froe and OpenCode, 3 runs per task
+```
+
+Six tasks are real bugs from small Python and Go projects, fixed upstream between
+July and December 2026, described by their symptoms and graded by upstream's own
+tests. Four are questions about unfamiliar code with one checkable answer,
+because helping a developer understand code is half of what froe is for. Changing
+a file while answering one is a fail.
+
+- **Offline.** Each run sits in a network namespace that reaches only the local
+  model. It is the situation froe is meant for, and the fix cannot be looked up.
+- **Lines changed** are reported next to the pass rate, tests left out: a
+  developer has to read them.
+- The projects are fetched from GitHub on first use and not copied into this
+  repo. Needs `bwrap`.
+
+| Task | Project | Kind |
+|---|---|---|
+| 01-yearday | dateutil | fix |
+| 02-lowercase-as | sqlparse | fix |
+| 03-lowercase-pm | parse | fix |
+| 04-count-flag | pflag | fix |
+| 05-inner-version | urfave/cli | fix |
+| 06-env-each-panic | mvdan/sh | fix |
+| 07-empty-source | urfave/cli | explain |
+| 08-exit-codes | mvdan/sh | explain |
+| 09-recursive-lock | cachetools | explain |
+| 10-ambiguous-date | dateutil | explain |
 
 ## Failure modes
 
@@ -91,6 +129,30 @@ pass count.
 | `wrong-result` | the run finished and the check failed |
 
 ## Latest results
+
+### Task 15, and thinking effort high (2026-12-28)
+
+Same model file and laptop as below, 3 runs per task, `FIRST_TURN_ALLOWANCE=60`.
+Other work used some of the CPU during the 11-14 runs, so their times are a
+little long.
+
+| Tasks | Effort | Score | Wall time |
+|---|---|---|---|
+| 11-14 | low (2026-12-24, below) | 9/12 | 35m05s |
+| 11-14 | high | 8/12 | 37m40s |
+| 15 | low | 1/3 | 12m38s |
+| 15 | high | 1/3 | 14m42s |
+| 15, context fixes below | low | 1/3 | 13m21s |
+
+High effort is no better here, so `low` stays the default.
+
+Four of the six first runs on task 15 were stopped by froe as stuck, for reading
+the same file again. In the two read closely the model had found the cause and
+described the fix. froe had dropped the file to fit the window - the biggest
+result first, even one the model had not seen yet - and then counted asking for
+it again as a loop. With that fixed no run was stopped that way and two of three
+wrote the right fix, but one ran out of turns with a test that did not compile
+and one kept reading. The score did not move.
 
 ### Tasks 11-14, Qwen4-35B-A3B on llama.cpp (2026-12-24)
 

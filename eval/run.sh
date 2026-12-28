@@ -38,6 +38,9 @@ TIMEOUT="${TIMEOUT:-120}"
 # killed at TIMEOUT + FIRST_TURN_ALLOWANCE, and passes only if the turns after
 # the first fit in TIMEOUT. 0 (the default) keeps the plain TIMEOUT rule.
 FIRST_TURN_ALLOWANCE="${FIRST_TURN_ALLOWANCE:-0}"
+# Tasks 11-15 are fixed in the public repo, so froe must not be able to search
+# for the answer. No task needs the web.
+unset TAVILY_API_KEY
 WORK="$(mktemp -d)"
 RESULTS="$WORK/results.tsv"
 TASKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/tasks" && pwd)"

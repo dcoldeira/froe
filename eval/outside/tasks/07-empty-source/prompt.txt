@@ -1,0 +1,8 @@
+I need to understand this library before I change it. A flag has two sources, the environment variables FIRST and then SECOND. FIRST is set but empty, SECOND is "5", and the flag is not on the command line.
+
+What value does the flag get if it is an IntFlag, and what if it is a StringFlag? Which method decides this? Do not change any file. End your answer with exactly these lines, filled in:
+
+INT: <the value>
+STRING: <the value, or EMPTY for the empty string>
+METHOD: <name of the method>
+FILE: <file it is in>

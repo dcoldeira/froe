@@ -1,7 +1,10 @@
 package agent
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -126,5 +129,88 @@ func TestTheSameCommandWithoutAnEditIsStuck(t *testing.T) {
 	_, err := events(t, newTestAgent(t, p), "make it work")
 	if err == nil || !strings.Contains(err.Error(), "stuck: bash was called 3 times") {
 		t.Fatalf("err = %v, want a stuck abort", err)
+	}
+}
+
+// A command that ran and exited non-zero failed. The model must be told so, and
+// the run's numbers must say so (2026-12-28: neither did).
+func TestARepeatedFailingCommandIsCalledAFailure(t *testing.T) {
+	bad := call("t", "bash", `{"command":"echo broken; exit 3"}`)
+	p := &scripted{replies: []reply{bad, bad, bad, bad, bad}}
+	var m Metrics
+	var err error
+	for ev := range newTestAgent(t, p).Run(context.Background(), "make it work") {
+		if ev.Metrics != nil {
+			m, err = *ev.Metrics, ev.Err
+		}
+	}
+	if err == nil || !strings.Contains(err.Error(), "kept failing") {
+		t.Fatalf("err = %v, want a stuck abort that says it kept failing", err)
+	}
+	for _, msg := range p.seen[len(p.seen)-1] {
+		if msg.Role == provider.RoleTool && strings.Contains(msg.Content, "it succeeded") {
+			t.Errorf("a failing command was reported as a success: %q", msg.Content)
+		}
+	}
+	if m.ToolCalls == 0 || m.ToolErrors != m.ToolCalls {
+		t.Errorf("%d of %d failing calls counted as failed", m.ToolErrors, m.ToolCalls)
+	}
+}
+
+// bigFiles gives an agent files that cannot both stay in its window.
+func bigFiles(t *testing.T, p provider.Provider) *Agent {
+	t.Helper()
+	a := newTestAgent(t, p)
+	for _, f := range []string{"one.txt", "two.txt"} {
+		text := strings.Repeat(f+" has a line like this\n", 420)
+		if err := os.WriteFile(filepath.Join(a.Env.Root, f), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.ContextWindow, a.MaxToolResultTokens = 8192, 4096
+	return a
+}
+
+// A file read again because froe dropped it is not a loop, however often froe
+// drops it. The model is told why it had to, and to edit if it can.
+func TestReadingADroppedFileAgainIsNotStuck(t *testing.T) {
+	one, two := call("1", "read_file", `{"path":"one.txt"}`), call("2", "read_file", `{"path":"two.txt"}`)
+	p := &scripted{replies: []reply{one, two, one, two, one, two, one, two, {text: "done"}}}
+	if _, err := events(t, bigFiles(t, p), "compare the files"); err != nil {
+		t.Fatalf("re-reading what froe had dropped was called stuck: %v", err)
+	}
+	dropped, told := false, false
+	for _, msgs := range p.seen {
+		for _, m := range msgs {
+			dropped = dropped || m.Content == droppedToolResult
+			told = told || strings.Contains(m.Content, droppedAndBack)
+		}
+	}
+	if !dropped {
+		t.Fatal("nothing was dropped, so this tested nothing")
+	}
+	if !told {
+		t.Error("the model was not told that the file had been dropped")
+	}
+}
+
+// "Already explored" must not name what the model can no longer see.
+func TestTheExploredReminderLeavesOutDroppedResults(t *testing.T) {
+	p := &scripted{replies: []reply{call("1", "read_file", `{"path":"one.txt"}`), call("2", "read_file", `{"path":"two.txt"}`), {text: "done"}}}
+	if _, err := events(t, bigFiles(t, p), "compare the files"); err != nil {
+		t.Fatal(err)
+	}
+	last := p.seen[len(p.seen)-1]
+	for _, f := range []string{"one.txt", "two.txt"} {
+		held, reminded := false, false
+		for _, m := range last {
+			held = held || (m.Role == provider.RoleTool && strings.Contains(m.Content, f+" has a line"))
+			if i := strings.Index(m.Content, "Already explored"); i >= 0 {
+				reminded = reminded || strings.Contains(m.Content[i:], f)
+			}
+		}
+		if held != reminded {
+			t.Errorf("%s: in view %v, in the reminder %v", f, held, reminded)
+		}
 	}
 }

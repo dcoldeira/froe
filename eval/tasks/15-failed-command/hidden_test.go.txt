@@ -1,0 +1,61 @@
+package agent
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/dcoldeira/froe/internal/provider"
+)
+
+// froeEvalRepeat runs one bash command five times over and returns what the
+// model was told, how the run ended and its numbers.
+func froeEvalRepeat(t *testing.T, args string) (told string, err error, m Metrics) {
+	t.Helper()
+	c := reply{call: &provider.ToolCall{ID: "x", Name: "bash", Arguments: args}}
+	p := &scripted{replies: []reply{c, c, c, c, c}}
+	for ev := range newTestAgent(t, p).Run(context.Background(), "make it work") {
+		if ev.Metrics != nil {
+			m, err = *ev.Metrics, ev.Err
+		}
+	}
+	var b strings.Builder
+	for _, msg := range p.seen[len(p.seen)-1] {
+		if msg.Role == provider.RoleTool {
+			b.WriteString(msg.Content + "\n")
+		}
+	}
+	return b.String(), err, m
+}
+
+func TestFroeEvalFailingCommand(t *testing.T) {
+	told, err, m := froeEvalRepeat(t, `{"command":"echo broken; exit 3"}`)
+	if err == nil {
+		t.Fatal("a repeated failing command was never stopped")
+	}
+	if strings.Contains(err.Error(), "succeeded") {
+		t.Errorf("the abort calls a failure a success: %v", err)
+	}
+	if strings.Contains(told, "succeeded") {
+		t.Errorf("the model was told a failing command succeeded:\n%s", told)
+	}
+	if !strings.Contains(told, "exit status 3") || !strings.Contains(told, "broken") {
+		t.Errorf("the model no longer sees the command's output:\n%s", told)
+	}
+	if m.ToolCalls == 0 || m.ToolErrors != m.ToolCalls {
+		t.Errorf("%d of %d failing calls were counted", m.ToolErrors, m.ToolCalls)
+	}
+}
+
+func TestFroeEvalPassingCommand(t *testing.T) {
+	told, err, m := froeEvalRepeat(t, `{"command":"echo fine"}`)
+	if err == nil || !strings.Contains(err.Error(), "succeeded") {
+		t.Errorf("a repeated passing command ended with %v", err)
+	}
+	if !strings.Contains(told, "it succeeded") {
+		t.Errorf("the model was not told that its command had succeeded:\n%s", told)
+	}
+	if m.ToolErrors != 0 {
+		t.Errorf("%d passing calls were counted as failed", m.ToolErrors)
+	}
+}

@@ -23,6 +23,7 @@ func TestFitContextDropsTheBiggestResultFirst(t *testing.T) {
 		{Role: provider.RoleTool, Content: "src/qrl/causal/witness.py:1: def witness_value(W):"},
 		{Role: provider.RoleTool, Content: tokens(700)},
 		{Role: provider.RoleTool, Content: tokens(300)},
+		{Role: provider.RoleAssistant, Content: "next"},
 	}
 	budgetAgent(1024).fitContext(msgs, map[int]bool{0: true, 1: true}, 0)
 	if msgs[3].Content != droppedToolResult {
@@ -88,5 +89,25 @@ func TestStillHeldSeesADroppedResult(t *testing.T) {
 	msgs[0].Content = droppedToolResult
 	if stillHeld(msgs, "witness.py:1") {
 		t.Fatal("dropped result reported as held")
+	}
+}
+
+// A result the model has just asked for and not read yet outlives older ones,
+// whatever its size, and goes only when there is nothing else to drop.
+func TestFitContextKeepsWhatWasJustAskedFor(t *testing.T) {
+	msgs := []provider.Message{
+		{Role: provider.RoleUser, Content: "task"},
+		{Role: provider.RoleTool, Content: tokens(200)},
+		{Role: provider.RoleAssistant, Content: "now the big one"},
+		{Role: provider.RoleTool, Content: tokens(500)},
+	}
+	budgetAgent(1024).fitContext(msgs, map[int]bool{0: true}, 0)
+	if msgs[3].Content == droppedToolResult || msgs[1].Content != droppedToolResult {
+		t.Fatalf("kept the old result: %v, the new one: %v", msgs[1].Content != droppedToolResult, msgs[3].Content != droppedToolResult)
+	}
+	msgs[3].Content = tokens(2000)
+	budgetAgent(1024).fitContext(msgs, map[int]bool{0: true}, 0)
+	if msgs[3].Content != droppedToolResult {
+		t.Error("sent a result that cannot fit")
 	}
 }
