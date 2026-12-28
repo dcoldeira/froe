@@ -44,6 +44,11 @@ TASKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/tasks" && pwd)"
 
 model_arg=()
 [ -n "$MODEL" ] && model_arg=(-model "$MODEL")
+# EFFORT=high runs the `do` tasks at that level of thinking. The time bar does
+# not move: thinking longer has to pay for itself inside it.
+EFFORT="${EFFORT:-}"
+effort_arg=()
+[ -n "$EFFORT" ] && effort_arg=(-effort "$EFFORT")
 
 printf 'task\tpassed\trate\tsecs(med)\tfirst(med)\tturns(med)\tfailure modes\n' > "$RESULTS"
 
@@ -124,7 +129,7 @@ for task_dir in "$TASKS_DIR"/*/; do
     # a measured design decision, not a default to override - and has no
     # permission mode to set, because its registry holds no mutating tool.
     if [ "$cmd" = "do" ]; then
-      argv=( do "${model_arg[@]}" $MODE -max-turns "$TURNS" )
+      argv=( do "${model_arg[@]}" "${effort_arg[@]}" $MODE -max-turns "$TURNS" )
     else
       argv=( "$cmd" "${model_arg[@]}" )
     fi
@@ -189,7 +194,7 @@ echo "════════════════════════�
 column -t -s$'\t' "$RESULTS"
 echo "════════════════════════════════════════════════════"
 echo "  ${total_passed}/${total_runs} runs passed   (${REPEATS} repeats per task)"
-echo "  model: ${MODEL:-auto}   mode: $MODE   max-turns: $TURNS   timeout: ${TIMEOUT}s   first-turn allowance: ${FIRST_TURN_ALLOWANCE}s"
+echo "  model: ${MODEL:-auto}   effort: ${EFFORT:-default}   mode: $MODE   max-turns: $TURNS   timeout: ${TIMEOUT}s   first-turn allowance: ${FIRST_TURN_ALLOWANCE}s"
 wall=$(( $(date +%s) - suite_start ))
 printf '  wall time: %dm%02ds   (started %s)\n' $(( wall / 60 )) $(( wall % 60 )) "$(date -d @"$suite_start" '+%F %T')"
 echo "  artefacts: $WORK"

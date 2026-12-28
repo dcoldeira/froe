@@ -154,14 +154,30 @@ type chatModels struct {
 	cat     *registry.Catalogue
 	routing bool
 	choice  resolve.Choice
+	effort  string // asked for with /effort; "" leaves the model as shipped
+}
+
+// model is the chosen model at the effort asked for, if it has that level.
+func (m *chatModels) model() registry.Model {
+	mod, _ := m.choice.Model.WithEffort(m.effort)
+	return mod
 }
 
 // label is what the prompt box says will answer.
 func (m *chatModels) label() string {
 	if m.routing {
-		return "auto · " + modelName(m.choice.Model.ID)
+		return "auto · " + m.name()
 	}
-	return modelName(m.choice.Model.ID)
+	return m.name()
+}
+
+// name is the model and, if it has levels of it, the effort.
+func (m *chatModels) name() string {
+	mod := m.model()
+	if mod.Effort == "" {
+		return modelName(mod.ID)
+	}
+	return modelName(mod.ID) + " · " + mod.Effort + " effort"
 }
 
 // modelName drops the runtime some registry ids end in.
@@ -252,6 +268,12 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 			scr.setInfo(m.label(), prettyDir(cwd))
 			continue
 		}
+		if cmd, rest, _ := strings.Cut(line, " "); cmd == "/effort" {
+			effortCommand(m, strings.TrimSpace(rest), style)
+			view.gap = false
+			scr.setInfo(m.label(), prettyDir(cwd))
+			continue
+		}
 		if isSlashCommand(line) {
 			if quit := handleSlash(line, a, st, sess, root, style); quit {
 				return nil
@@ -291,6 +313,8 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 			continue
 		}
 		m.choice = choice
+		a.Model = m.model()
+		scr.setInfo(m.label(), prettyDir(cwd))
 		a.RequireEvidence = class == resolve.RouteCareful && !resolve.AsksForChange(line)
 
 		// Build the project context ONCE and reuse it verbatim.
@@ -312,11 +336,7 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 		}
 
 		var metrics *agent.Metrics
-		who := modelName(choice.Model.ID)
-		if m.routing {
-			who = class + " · " + who
-		}
-		if err := view.run(runCtx, a.Run(runCtx, line, images...), who, &metrics); err != nil {
+		if err := view.run(runCtx, a.Run(runCtx, line, images...), m.name(), &metrics); err != nil {
 			view.line("  " + style.red("✗") + " " + clean(err.Error()))
 		}
 		scr.endRun()
@@ -354,6 +374,7 @@ func handleSlash(line string, a *agent.Agent, st *session.Store, sess *session.S
   /clear             forget this conversation (memories are kept)
   /refresh           rebuild the project map (do this after big changes)
   /model [id|auto]   show the model, pin one, or route each task (auto)
+  /effort [level]    how long the model thinks before it answers
   /session           show the current session id
   /exit              leave`))
 	case "exit", "quit", "q":
@@ -438,6 +459,32 @@ func shortID(s *session.Session) string {
 		return "no session (memory disabled)"
 	}
 	return "session " + s.ID
+}
+
+// effortCommand shows or sets how much the model thinks. It lasts for the
+// session, and applies from the next message.
+func effortCommand(m *chatModels, arg string, style style) {
+	mod := m.model()
+	names := mod.EffortNames()
+	if len(names) == 0 {
+		fmt.Fprintln(os.Stderr, style.dim("  "+modelName(mod.ID)+" has no effort setting"))
+		return
+	}
+	levels := strings.Join(names, ", ")
+	if arg == "" {
+		fmt.Fprintln(os.Stderr, style.dim("  effort: "+mod.Effort+" · /effort <level> to change it: "+levels))
+		return
+	}
+	set, ok := mod.WithEffort(strings.ToLower(arg))
+	switch {
+	case !ok:
+		fmt.Fprintln(os.Stderr, style.yellow("  no effort "+clean(arg)+" - choose from: "+levels))
+	case set.Effort == mod.Effort:
+		fmt.Fprintln(os.Stderr, style.dim("  effort is already "+mod.Effort))
+	default:
+		m.effort = set.Effort
+		fmt.Fprintln(os.Stderr, style.dim("  effort: "+set.Effort+" · the next answer starts slower, as the model reads the conversation again"))
+	}
 }
 
 // modelCommand shows, pins or unpins the chat's model - the terminal's

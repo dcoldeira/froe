@@ -210,6 +210,13 @@ quant         = "UD-Q3_K_XL"
 size_gb       = 19.4                # held in RAM + VRAM; the n-gram table adds 11.5 GB of disk
 ctx_max       = 1048576
 tool_strategy = "native"
+effort        = "low"               # what start_args asks for
+efforts       = [                   # the levels its chat template knows; only low has been through the eval
+  { name = "off",   extra = { chat_template_kwargs = { reasoning_effort = "off" } } },
+  { name = "low",   thinking_budget_tokens = 512,  extra = { chat_template_kwargs = { reasoning_effort = "low" } } },
+  { name = "high",  thinking_budget_tokens = 2048, extra = { chat_template_kwargs = { reasoning_effort = "high" } } },
+  { name = "xhigh", thinking_budget_tokens = 4096, extra = { chat_template_kwargs = { reasoning_effort = "xhigh" } } },
+]
 roles         = ["default", "main", "quick", "careful", "commit"]   # one model per llama-server: both routes
 notes         = "MEASURED 2026-12-23 on the reference laptop, llama.cpp master of that day, CUDA, one slot, 32K window, thinking effort low: 30/30 on the eval in 12m06s. ~17-22 tok/s generation and ~240-320 tok/s prompt reading with 6K tokens in context, ~7 GB of VRAM. Follow-up turns reuse the prompt. Thinking high, the model's own default, is not measured."
 

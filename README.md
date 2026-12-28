@@ -86,6 +86,10 @@ cd ~/my-project
 froe                          # interactive session (also: froe chat)
 ```
 
+In a session, `/effort high` makes the model think longer before it answers
+(`off`, `low`, `high`, `xhigh`; `low` is the default and the one the eval
+numbers are for), and `/help` lists the other commands.
+
 From Neovim, over JSON-RPC to the same binary:
 
 ```vim

@@ -450,7 +450,7 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 			reqMsgs = withNote(reqMsgs, n)
 		}
 		req := provider.RequestFor(a.Model, reqMsgs)
-		req.MaxTokens = 2048
+		req.MaxTokens = 2048 + a.Model.ExtraTokens
 		req.Temperature = 0.2
 		switch {
 		case useGrammar:
@@ -1173,7 +1173,7 @@ func (a *Agent) finalAnswer(ctx context.Context, msgs []provider.Message, m *Met
 	msgs = withNote(msgs, outOfTurns)
 
 	req := provider.RequestFor(a.Model, msgs)
-	req.MaxTokens = 1024
+	req.MaxTokens = 1024 + a.Model.ExtraTokens
 	req.Temperature = 0.2
 	// No req.Tools and no grammar: the only thing it can produce is prose.
 

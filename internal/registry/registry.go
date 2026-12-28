@@ -13,6 +13,7 @@ package registry
 import (
 	"embed"
 	"fmt"
+	"maps"
 	"os"
 	"sort"
 
@@ -119,6 +120,48 @@ type Model struct {
 	// Extra passes backend parameters straight through from TOML, so a new
 	// knob never requires a code change (D3).
 	Extra map[string]any `toml:"extra"`
+	// Efforts are the amounts of thinking the model can be asked for, least
+	// first, and Effort names the one it uses when nothing is asked.
+	Efforts []Effort `toml:"efforts"`
+	Effort  string   `toml:"effort"`
+	// ExtraTokens is what the chosen effort may think beyond ThinkBudget as
+	// shipped. Thinking counts against a reply's limit, so callers add it.
+	ExtraTokens int `toml:"-"`
+}
+
+// Effort is one level of thinking and the request parameters that ask for it.
+type Effort struct {
+	Name        string         `toml:"name"`
+	ThinkBudget int            `toml:"thinking_budget_tokens"`
+	Extra       map[string]any `toml:"extra"`
+}
+
+// EffortNames lists the levels the model has, least thinking first.
+func (m Model) EffortNames() []string {
+	var names []string
+	for _, e := range m.Efforts {
+		names = append(names, e.Name)
+	}
+	return names
+}
+
+// WithEffort returns the model set to a level of thinking. ok is false, and
+// the model unchanged, when it has no such level.
+func (m Model) WithEffort(name string) (_ Model, ok bool) {
+	for _, e := range m.Efforts {
+		if e.Name != name {
+			continue
+		}
+		extra := maps.Clone(m.Extra)
+		if extra == nil {
+			extra = map[string]any{}
+		}
+		maps.Copy(extra, e.Extra)
+		m.ExtraTokens = max(0, e.ThinkBudget-m.ThinkBudget)
+		m.Extra, m.ThinkBudget, m.Effort = extra, e.ThinkBudget, e.Name
+		return m, true
+	}
+	return m, false
 }
 
 // EstimatedPeakMB returns the model's peak memory, falling back to an estimate

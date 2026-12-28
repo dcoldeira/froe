@@ -61,6 +61,7 @@ func runDo(ctx context.Context, args []string) error {
 	fs.SetOutput(os.Stderr)
 	var (
 		model     = fs.String("model", "", "model id (default: best available by role)")
+		effort    = fs.String("effort", "", "how much the model thinks, if it has levels (qwen4: off, low, high, xhigh)")
 		root      = fs.String("root", ".", "project root; nothing outside it is reachable")
 		maxTurns  = fs.Int("max-turns", agent.DefaultMaxTurns, "stop after this many turns")
 		yolo      = fs.Bool("yolo", false, "approve every action except the hard denylist")
@@ -102,6 +103,13 @@ func runDo(ctx context.Context, args []string) error {
 	choice, err := resolve.Pick(ctx, cat, *model)
 	if err != nil {
 		return err
+	}
+	if *effort != "" {
+		m, ok := choice.Model.WithEffort(*effort)
+		if !ok {
+			return fmt.Errorf("%s has no effort %q (it has: %s)", m.ID, *effort, strings.Join(m.EffortNames(), ", "))
+		}
+		choice.Model = m
 	}
 	p, err := provider.New(choice.Runtime, choice.Model)
 	if err != nil {

@@ -13,6 +13,7 @@ MODEL=qwen3-coder-30b-colibri FIRST_TURN_ALLOWANCE=180 ONLY=07-multi-site bash e
 | Variable | Default | Meaning |
 |---|---|---|
 | `MODEL` | froe's own pick | registry id to run |
+| `EFFORT` | the model's own | how much the model thinks, on the `do` tasks (qwen4: `off`, `low`, `high`, `xhigh`) |
 | `REPEATS` | `3` | runs per task; the score is a rate |
 | `ONLY` | all | run one task by directory name |
 | `TIMEOUT` | `120` | seconds per run; a run past it is a FAIL. A task's own `timeout` file raises it (300 for 11-14) |

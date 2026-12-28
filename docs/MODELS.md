@@ -83,7 +83,12 @@ quant         = "UD-Q3_K_XL"
 size_gb       = 19.4                 # RAM + VRAM; the n-gram table adds 11.5 GB of disk
 ctx_max       = 1048576
 tool_strategy = "native"             # native | grammar | react
-roles         = ["default", "main", "quick", "careful"]
+effort        = "low"                # the level start_args asks for
+efforts       = [                    # what /effort offers in the chat; also off and xhigh
+  { name = "low",  thinking_budget_tokens = 512,  extra = { chat_template_kwargs = { reasoning_effort = "low" } } },
+  { name = "high", thinking_budget_tokens = 2048, extra = { chat_template_kwargs = { reasoning_effort = "high" } } },
+]
+roles         = ["default", "main", "quick", "careful", "commit"]
 ```
 
 `froe doctor` cross-references the registry against detected hardware and tells
