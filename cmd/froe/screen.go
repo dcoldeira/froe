@@ -44,8 +44,23 @@ type screen struct {
 	drained          chan struct{}
 	stopTick         chan struct{}
 
-	partial string // output after the last newline, drawn in the live area
-	cursor  int    // rows from the top of the live area to the cursor
+	w, h        int     // the window as last drawn
+	partial     string  // output after the last newline, its last row in the live area
+	partialDone []int   // widths of the rows of partial already printed for good
+	log         []entry // what has been printed, to wrap again after a resize
+	live        []int   // widths of the live area's rows
+	cursor      cell    // the cursor within the live area
+
+	// After a resize only the terminal knows how much is still on screen, so
+	// it is asked, and output waits in held for the answer.
+	asked        time.Time
+	askedW, rows int // the width asked at, and the cursor's row from the top
+	askedH       int
+	held         string
+
+	activity string // the tool call in progress
+	label    string // the model, shown in the box
+	dir      string
 
 	running bool
 	started time.Time
@@ -58,6 +73,18 @@ type screen struct {
 	closed bool
 	why    error
 }
+
+// entry is one logical line that has been printed, and the widths of the rows
+// it took. The terminal folds those rows itself when the window narrows, so
+// the widths say how far up they now reach.
+type entry struct {
+	text string
+	rows []int
+}
+
+// maxLog is how many lines are kept. Only what is on screen is ever drawn
+// again, so this only has to outnumber the rows of a tall window.
+const maxLog = 500
 
 var spinFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
@@ -100,10 +127,14 @@ func (s *screen) close() {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.held != "" {
+		s.w, s.h = s.width(), s.height() // no time to ask; keep the output
+		s.redraw(s.held)
+	}
 	var b strings.Builder
 	s.home(&b)
 	if s.partial != "" {
-		b.WriteString(s.partial + "\r\n")
+		s.commit(&b, s.partial)
 		s.partial = ""
 	}
 	b.WriteString(modesOff + "\x1b[?25h")
@@ -111,7 +142,7 @@ func (s *screen) close() {
 	term.Restore(s.fd, s.saved)
 }
 
-// next blocks until a prompt has been submitted, and echoes it above the box.
+// next blocks until a prompt has been submitted.
 func (s *screen) next() (string, error) {
 	for {
 		s.mu.Lock()
@@ -120,8 +151,6 @@ func (s *screen) next() (string, error) {
 			s.queue = s.queue[1:]
 			s.redraw("")
 			s.mu.Unlock()
-			// Through the pipe, so it lands after any output still in it.
-			fmt.Fprint(os.Stderr, s.echo(text))
 			return text, nil
 		}
 		if s.closed {
@@ -169,18 +198,9 @@ func (s *screen) diffLine(tool, line string) string {
 	return line
 }
 
-// ask answers an approval request from a key typed into the screen. It is
-// perms.Gate's Prompt, so the gate's policy still decides whether to ask.
+// ask reads the answer to an approval request from a key typed into the
+// screen. chatView has already shown what is being asked.
 func (s *screen) ask(req perms.Request) perms.Decision {
-	var b strings.Builder
-	fmt.Fprintf(&b, "\n  %s\n", req.Summary)
-	if req.Detail != "" {
-		for _, line := range strings.Split(strings.TrimRight(req.Detail, "\n"), "\n") {
-			fmt.Fprintf(&b, "  │ %s\n", s.diffLine(req.Tool, line))
-		}
-	}
-	fmt.Fprint(os.Stderr, b.String())
-
 	ch := make(chan perms.Decision, 1)
 	s.mu.Lock()
 	if s.closed {
@@ -191,26 +211,62 @@ func (s *screen) ask(req perms.Request) perms.Decision {
 	s.redraw("")
 	s.mu.Unlock()
 
-	d := <-ch
-	label := map[perms.Decision]string{perms.Allow: "yes", perms.AlwaysAllow: "always", perms.Deny: "no"}[d]
-	fmt.Fprintf(os.Stderr, "  %s\n", s.st.dim("allow? → "+label))
-	return d
+	return <-ch
+}
+
+// setActivity says what the running line shows; "" is plain "working".
+func (s *screen) setActivity(what string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.activity = what
+}
+
+// setInfo sets the model and directory shown around the box.
+func (s *screen) setInfo(label, dir string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.label, s.dir = label, dir
+	s.redraw("")
 }
 
 func (s *screen) readOutput(pr *os.File) {
 	defer close(s.drained)
 	buf := make([]byte, 8192)
+	held := ""
 	for {
 		n, err := pr.Read(buf)
 		if n > 0 {
+			text := held + string(buf[:n])
+			cut := wholeUntil(text)
+			held = text[cut:]
 			s.mu.Lock()
-			s.redraw(string(buf[:n]))
+			s.redraw(text[:cut])
 			s.mu.Unlock()
 		}
 		if err != nil {
 			return
 		}
 	}
+}
+
+// wholeUntil is where s has to be cut so that it does not end inside a
+// character or a colour code, which a full read buffer can split.
+func wholeUntil(s string) int {
+	if i := strings.LastIndexByte(s, 0x1b); i >= 0 && len(s)-i < 32 {
+		rest := s[i:]
+		if len(rest) < 2 || (rest[1] == '[' && !strings.ContainsFunc(rest[2:], func(r rune) bool { return r >= 0x40 && r <= 0x7e })) {
+			return i
+		}
+	}
+	for i := len(s) - 1; i >= 0 && i >= len(s)-3; i-- {
+		if utf8.RuneStart(s[i]) {
+			if !utf8.FullRuneInString(s[i:]) {
+				return i
+			}
+			break
+		}
+	}
+	return len(s)
 }
 
 func (s *screen) readKeys() {
@@ -245,8 +301,13 @@ func (s *screen) tick() {
 			return
 		case <-t.C:
 			s.mu.Lock()
+			// Polled, because the signal for a resize does not exist on
+			// Windows and asking the terminal its size costs nothing.
+			resized := s.w != s.width() || s.h != s.height()
 			if s.running {
 				s.spin++
+			}
+			if s.running || resized {
 				s.redraw("")
 			}
 			s.mu.Unlock()
@@ -272,6 +333,12 @@ func (s *screen) leave(why error) {
 
 // handle applies one key. Called with mu held.
 func (s *screen) handle(k key) {
+	if k.kind == kCursor {
+		if !s.asked.IsZero() && s.rows < 0 {
+			s.rows = max(0, int(k.r)-1)
+		}
+		return
+	}
 	if s.asking != nil {
 		if d, ok := answerKey(k); ok {
 			s.asking <- d
@@ -330,7 +397,7 @@ func answerKey(k key) (perms.Decision, bool) {
 
 func (s *screen) width() int {
 	w, _, err := term.GetSize(s.fd)
-	if err != nil || w < 20 {
+	if err != nil || w < 1 {
 		return 80
 	}
 	return w
@@ -338,82 +405,181 @@ func (s *screen) width() int {
 
 func (s *screen) height() int {
 	_, h, err := term.GetSize(s.fd)
-	if err != nil || h < 8 {
+	if err != nil || h < 1 {
 		return 24
 	}
 	return h
 }
 
-func (s *screen) textWidth() int { return s.width() - len([]rune(promptGlyph)) - 1 }
-
-const promptGlyph = "› "
-
-// echo formats a submitted prompt the way it was typed.
-func (s *screen) echo(text string) string {
-	runes := []rune(text)
-	rows, _ := layout(runes, s.textWidth())
-	var b strings.Builder
-	for i, sp := range rows {
-		lead := "  "
-		if i == 0 {
-			lead = s.st.dim(promptGlyph)
-		}
-		b.WriteString(lead + string(runes[sp.start:sp.end]) + "\n")
-	}
-	return b.String()
-}
+// textWidth leaves room for the bar before the text and the cursor after it.
+func (s *screen) textWidth() int { return max(1, s.width()-3) }
 
 // home moves to the top of the live area and erases it.
 func (s *screen) home(b *strings.Builder) {
 	b.WriteString("\x1b[?25l")
-	if s.cursor > 0 {
-		fmt.Fprintf(b, "\x1b[%dA", s.cursor)
+	if s.cursor.row > 0 {
+		fmt.Fprintf(b, "\x1b[%dA", s.cursor.row)
 	}
-	b.WriteString("\r\x1b[J")
-	s.cursor = 0
+	eraseBelow(b, s.h)
+	s.cursor, s.live = cell{}, nil
+}
+
+// eraseBelow clears from the start of the cursor's row to the end of the
+// screen. The first row goes separately: tmux takes a clear from the top left
+// corner to mean "clear" and saves the whole screen to its history, which
+// left a stale copy of the conversation there on each resize (2026-12-28).
+func eraseBelow(b *strings.Builder, h int) {
+	if h < 2 {
+		b.WriteString("\r\x1b[K")
+		return
+	}
+	b.WriteString("\r\x1b[K\n\x1b[J\x1b[A")
+}
+
+const askCursor = "\x1b[6n"
+
+// cursorRow is how many rows are above the cursor on screen, or not ok while
+// the terminal has yet to say. A terminal that does not answer soon is taken
+// to have the cursor at the bottom.
+func (s *screen) cursorRow(w, h int) (int, bool) {
+	if s.asked.IsZero() || s.askedW != w || s.askedH != h {
+		s.asked, s.askedW, s.askedH, s.rows = time.Now(), w, h, -1
+		fmt.Fprint(s.tty, askCursor)
+		return 0, false
+	}
+	if s.rows < 0 {
+		if !s.closed && time.Since(s.asked) < 300*time.Millisecond {
+			return 0, false
+		}
+		s.rows = h - 1
+	}
+	s.asked = time.Time{}
+	return s.rows, true
+}
+
+// refit runs when the window has changed size. The terminal has already folded
+// what was on screen at the new width, so this works out how far up the last
+// lines now start, erases from there, and prints them again wrapped to fit.
+// Lines further up have left the screen and stay as they were.
+func (s *screen) refit(b *strings.Builder, w, h, above int) {
+	folded := func(widths []int) int {
+		n := 0
+		for _, c := range widths {
+			n += max(1, (c+w-1)/w)
+		}
+		return n
+	}
+	up := s.cursor.col / w
+	if s.cursor.row <= len(s.live) {
+		up += folded(s.live[:s.cursor.row])
+	}
+	up += folded(s.partialDone)
+	from := len(s.log)
+	for from > 0 {
+		n := folded(s.log[from-1].rows)
+		if up+n > above {
+			break
+		}
+		up += n
+		from--
+	}
+	up = max(0, min(up, above))
+
+	b.WriteString("\x1b[?25l")
+	if up > 0 {
+		fmt.Fprintf(b, "\x1b[%dA", up)
+	}
+	eraseBelow(b, h)
+	s.cursor, s.live, s.partialDone = cell{}, nil, nil
+	s.w, s.h = w, h
+	for i := from; i < len(s.log); i++ {
+		s.log[i].rows = printRows(b, expand(s.log[i].text, w))
+	}
+}
+
+// printRows writes rows for good and returns their widths.
+func printRows(b *strings.Builder, rows []string) []int {
+	widths := make([]int, len(rows))
+	for i, r := range rows {
+		b.WriteString(r + "\r\n")
+		widths[i] = visibleWidth(r)
+	}
+	return widths
+}
+
+// commit prints the rest of a finished line and remembers it.
+func (s *screen) commit(b *strings.Builder, line string) {
+	rows := expand(line, s.w)
+	done := min(len(s.partialDone), len(rows))
+	widths := append(s.partialDone[:done:done], printRows(b, rows[done:])...)
+	s.partialDone = nil
+	s.log = append(s.log, entry{line, widths})
+	if len(s.log) > maxLog {
+		s.log = append([]entry(nil), s.log[len(s.log)-maxLog:]...)
+	}
 }
 
 // redraw prints out (new output, possibly empty) above the box and draws the
 // live area again. Called with mu held.
 func (s *screen) redraw(out string) {
-	w := s.width()
+	w, h := s.width(), s.height()
 	var b strings.Builder
-	s.home(&b)
-
-	text := s.partial + strings.ReplaceAll(out, "\t", "    ")
-	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
-		b.WriteString(strings.ReplaceAll(text[:i+1], "\n", "\r\n"))
-		text = text[i+1:]
+	if s.w != 0 && (w != s.w || h != s.h) {
+		s.held += out
+		row, ok := s.cursorRow(w, h)
+		if !ok {
+			return
+		}
+		out, s.held = s.held, ""
+		s.refit(&b, w, h, row)
+	} else {
+		s.w, s.h = w, h
+		s.home(&b)
 	}
-	// An unfinished line keeps growing as the model streams a paragraph.
-	// Print all but its last screen row for good, so the live area cannot
-	// outgrow the screen; the rows look the same as if the line had ended.
-	if rows := visibleRows(text, w); rows > 2 {
-		head, tail := splitVisible(text, (rows-1)*w)
-		b.WriteString(head + "\r\n")
-		text = tail
+
+	text := s.partial + strings.ReplaceAll(strings.ReplaceAll(out, "\r", ""), "\t", "    ")
+	for {
+		line, rest, ok := strings.Cut(text, "\n")
+		if !ok {
+			break
+		}
+		s.commit(&b, line)
+		text = rest
 	}
 	s.partial = text
 
-	var lines []string // each fits in one row, except the partial line
-	partialRows := 0
-	if s.partial != "" {
-		lines = append(lines, s.partial)
-		partialRows = visibleRows(s.partial, w)
+	// An unfinished line keeps growing as the model streams a paragraph. All
+	// its rows but the last are settled, so they are printed for good and the
+	// live area cannot outgrow the screen.
+	var lines []string // each fits in one row
+	if s.partial != "" && !strings.Contains(s.partial, tableMark) {
+		rows := expand(s.partial, w)
+		if done := len(s.partialDone); done < len(rows)-1 {
+			s.partialDone = append(s.partialDone, printRows(&b, rows[done:len(rows)-1])...)
+		}
+		lines = append(lines, fitWidth(rows[len(rows)-1], w))
+	}
+
+	// What does not fit in a small window goes, least useful first.
+	if h > 8 {
+		lines = append(lines, "")
 	}
 	if l := s.statusLine(w); l != "" {
 		lines = append(lines, l)
 	}
-	for _, q := range s.queue {
+	for i, q := range s.queue {
+		if len(lines) >= h/2 {
+			lines[len(lines)-1] = s.st.dim(fitWidth(fmt.Sprintf("  … %d more queued", len(s.queue)-i+1), w-1))
+			break
+		}
 		first, _, _ := strings.Cut(q, "\n")
 		lines = append(lines, s.st.dim(fitWidth("  ↳ queued: "+first, w-1)))
 	}
-	above := len(lines)
-	if partialRows > 1 {
-		above += partialRows - 1
+	if n := h - 1; len(lines) > n {
+		lines = lines[len(lines)-n:]
 	}
-
-	box, cur := s.box(w, s.height()-above)
+	above := len(lines)
+	box, cur := s.box(w, h-above)
 	lines = append(lines, box...)
 
 	for i, l := range lines {
@@ -421,20 +587,19 @@ func (s *screen) redraw(out string) {
 			b.WriteString("\r\n")
 		}
 		b.WriteString(l)
+		s.live = append(s.live, visibleWidth(l))
 	}
-	total := above + len(box)
-	row := above + cur.row
-	if up := total - 1 - row; up > 0 {
+	s.cursor = cell{above + cur.row, min(cur.col, w-1)}
+	if up := len(lines) - 1 - s.cursor.row; up > 0 {
 		fmt.Fprintf(&b, "\x1b[%dA", up)
 	}
 	b.WriteString("\r")
-	if cur.col > 0 {
-		fmt.Fprintf(&b, "\x1b[%dC", cur.col)
+	if s.cursor.col > 0 {
+		fmt.Fprintf(&b, "\x1b[%dC", s.cursor.col)
 	}
 	if s.asking == nil {
 		b.WriteString("\x1b[?25h")
 	}
-	s.cursor = row
 	fmt.Fprint(s.tty, b.String())
 }
 
@@ -446,54 +611,83 @@ func (s *screen) statusLine(w int) string {
 	case s.asking != nil:
 		return s.st.yellow(fitWidth("  allow? [y]es / [n]o / [a]lways this tool", w-1))
 	case s.running:
-		secs := int(time.Since(s.started).Seconds())
-		return s.st.yellow(spinFrames[s.spin%len(spinFrames)]) +
-			s.st.dim(fitWidth(fmt.Sprintf(" working · %ds · ctrl+c to stop", secs), w-2))
+		what := s.activity
+		if what == "" {
+			what = "working"
+		}
+		tail := fmt.Sprintf(" · %s · ctrl+c to stop", clock(time.Since(s.started)))
+		if room := w - 5 - visibleWidth(tail); room >= 8 {
+			what = fitWidth(what, room)
+		}
+		return fitWidth("  "+s.st.yellow(spinFrames[s.spin%len(spinFrames)])+" "+s.st.dim(what+tail), w-1)
 	}
 	return ""
 }
 
-// box draws rule, text rows, rule, hint in at most room rows, and says where
-// the cursor goes within it.
+// box draws the prompt in at most room rows - a bar down the left, the text,
+// the model under it, then directory and keys - and says where the cursor goes
+// within it. In a small window the text is kept and the rest dropped.
 func (s *screen) box(w, room int) ([]string, cell) {
-	rows, at := layout(s.ed.buf, s.textWidth())
+	rows, at := layout(s.ed.buf, max(1, w-3))
 	cur := at[s.ed.pos]
 
+	pad, label, hint := room >= 8, room >= 5 && s.label != "", room >= 3
+	extra := 0
+	for _, on := range []bool{pad, pad, label, hint} {
+		if on {
+			extra++
+		}
+	}
 	first, last := 0, len(rows)
-	max := room - 3
-	if max < 1 {
-		max = 1
-	}
-	if len(rows) > max {
-		first = cur.row - max + 1
-		if first < 0 {
-			first = 0
-		}
-		last = first + max
+	if most := max(1, room-extra); len(rows) > most {
+		first = max(0, cur.row-most+1)
+		last = first + most
 	}
 
-	rule := s.st.dim(strings.Repeat("─", w))
-	lines := []string{rule}
+	colour := s.st.blue
+	if s.asking != nil {
+		colour = s.st.dim
+	}
+	bar := colour("┃")
+	var lines []string
+	if pad {
+		lines = append(lines, bar)
+	}
+	top := len(lines)
 	for i := first; i < last; i++ {
-		lead := "  "
-		if i == 0 {
-			lead = s.st.bold(promptGlyph)
+		text := string(s.ed.buf[rows[i].start:rows[i].end])
+		if len(s.ed.buf) == 0 {
+			text = s.st.dim(fitWidth("Ask anything…", max(1, w-3)))
 		}
-		lines = append(lines, lead+string(s.ed.buf[rows[i].start:rows[i].end]))
+		lines = append(lines, fitWidth(bar+" "+text, w))
 	}
-	lines = append(lines, rule)
+	if pad {
+		lines = append(lines, bar)
+	}
+	if label {
+		lines = append(lines, fitWidth(bar+" "+s.st.dim(s.label), w))
+	}
+	if hint {
+		lines = append(lines, s.hint(w))
+	}
+	return lines, cell{top + cur.row - first, 2 + cur.col}
+}
 
-	var hint string
+// hint is the row under the box: the directory, and the keys at the right if
+// both fit.
+func (s *screen) hint(w int) string {
+	keys := "enter send · shift+enter newline · ctrl+d exit"
 	switch {
 	case s.ed.armed:
-		hint = s.st.yellow(fitWidth("  press ctrl+c again to exit", w-1))
+		return s.st.yellow(fitWidth("  press ctrl+c again to exit", w-1))
 	case s.running:
-		hint = s.st.dim(fitWidth("  enter queues the next prompt · shift+enter newline", w-1))
-	default:
-		hint = s.st.dim(fitWidth("  enter send · shift+enter newline · ctrl+d exit", w-1))
+		keys = "enter queues the next prompt · shift+enter newline"
 	}
-	lines = append(lines, hint)
-	return lines, cell{1 + cur.row - first, 2 + cur.col}
+	dir := "  " + s.dir
+	if gap := w - 2 - visibleWidth(dir) - visibleWidth(keys); s.dir != "" && gap >= 2 {
+		return s.st.dim(dir + strings.Repeat(" ", gap) + keys)
+	}
+	return s.st.dim(fitWidth("  "+keys, w-1))
 }
 
 // visibleRows is how many screen rows s takes at width w; 0 for "".
@@ -569,10 +763,17 @@ func runeWidth(r rune) int {
 	return 1
 }
 
+// fitWidth cuts s to w columns, marking the cut and closing any colour.
 func fitWidth(s string, w int) string {
 	if visibleWidth(s) <= w {
 		return s
 	}
+	if w < 1 {
+		return ""
+	}
 	head, _ := splitVisible(s, w-1)
+	if strings.Contains(head, "\x1b[") {
+		return head + "…\x1b[0m"
+	}
 	return head + "…"
 }

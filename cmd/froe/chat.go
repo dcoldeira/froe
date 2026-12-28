@@ -112,17 +112,6 @@ func runChat(ctx context.Context, args []string) error {
 
 	// No pinned model means each task is routed, as in Neovim.
 	m := &chatModels{cat: cat, routing: *model == "", choice: choice}
-	if m.routing {
-		fmt.Fprintf(os.Stderr, "%s %s %s\n",
-			style.dim("→"), style.bold("auto"),
-			style.dim(fmt.Sprintf("· each task goes to a quick or careful model · %d tools · %s", len(reg.Names()), shortID(sess))))
-	} else {
-		fmt.Fprintf(os.Stderr, "%s %s via %s %s\n",
-			style.dim("→"), style.bold(choice.Model.ID), style.dim(choice.Runtime.Name),
-			style.dim(fmt.Sprintf("· %d tools · %s", len(reg.Names()), shortID(sess))))
-	}
-	fmt.Fprintln(os.Stderr, style.dim("  /help for commands, /model to pin or route, Ctrl-D to exit"))
-
 	return chatLoop(ctx, a, st, sess, root, cwd, m, *reasoning, *noContext, style)
 }
 
@@ -167,6 +156,37 @@ type chatModels struct {
 	choice  resolve.Choice
 }
 
+// label is what the prompt box says will answer.
+func (m *chatModels) label() string {
+	if m.routing {
+		return "auto · " + modelName(m.choice.Model.ID)
+	}
+	return modelName(m.choice.Model.ID)
+}
+
+// modelName drops the runtime some registry ids end in.
+func modelName(id string) string {
+	for _, rt := range []string{"-llamacpp", "-colibri"} {
+		id = strings.TrimSuffix(id, rt)
+	}
+	return id
+}
+
+// prettyDir is dir with the home directory as ~.
+func prettyDir(dir string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return dir
+	}
+	if dir == home {
+		return "~"
+	}
+	if rest, ok := strings.CutPrefix(dir, home+string(os.PathSeparator)); ok {
+		return "~" + string(os.PathSeparator) + rest
+	}
+	return dir
+}
+
 // chatLoop reads tasks and runs the agent until EOF.
 func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *session.Session,
 	root, cwd string, m *chatModels, reasoning, noContext bool, style style) error {
@@ -179,9 +199,27 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 		scr.close()
 		fmt.Fprintln(os.Stderr, style.dim("bye"))
 	}()
+	view := &chatView{st: style, scr: scr, reason: reasoning}
 	if g, ok := a.Gate.(*perms.Gate); ok {
-		g.Prompt = scr.ask
+		g.Prompt = view.ask
 	}
+	scr.setInfo(m.label(), prettyDir(cwd))
+
+	// describe builds the project context and says in one line what is in it.
+	describe := func(task string) string {
+		window, note, unknown := loadedWindow(ctx, m.choice.Model, m.choice.Runtime)
+		if unknown {
+			view.line(style.yellow(note))
+		}
+		text, _, brief := projectContext(ctx, cwd, task, window)
+		brief = append([]string{fmt.Sprintf("%dK context", window/1024)}, brief...)
+		view.line("  " + style.dim(strings.Join(brief, " · ")))
+		if st != nil {
+			text = withMemories(text, st, root)
+		}
+		return text
+	}
+	view.line("  " + style.bold("froe") + style.dim(" · /help for commands"))
 
 	// Build the project context up front so the first turn does not also pay
 	// for building it.
@@ -195,10 +233,7 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 	// The first turn's cost is prefill of ~4000 tokens. The only real lever on
 	// that is a smaller prompt, not a cleverer schedule.
 	if !noContext {
-		a.Context = buildContextWithRuntime(ctx, cwd, "", m.choice.Model, m.choice.Runtime, style, false)
-		if st != nil {
-			a.Context = withMemories(a.Context, st, root)
-		}
+		a.Context = describe("")
 	}
 
 	for {
@@ -210,14 +245,18 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 		if line == "" {
 			continue
 		}
+		view.user(line)
 		if cmd, rest, _ := strings.Cut(line, " "); cmd == "/model" {
 			modelCommand(ctx, m, strings.TrimSpace(rest), style)
+			view.gap = false
+			scr.setInfo(m.label(), prettyDir(cwd))
 			continue
 		}
 		if isSlashCommand(line) {
 			if quit := handleSlash(line, a, st, sess, root, style); quit {
 				return nil
 			}
+			view.gap = false
 			continue
 		}
 
@@ -235,7 +274,7 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 		scr.startRun(cancel)
 
 		class, choice, err := settleModel(runCtx, m.cat, m.choice, m.routing, line, false,
-			func(s string) { fmt.Fprintf(os.Stderr, "  %s\n", style.dim("↪ "+s)) })
+			func(string) {}) // the last line of the answer names the model
 		if err == nil && choice.Model.ID != a.Model.ID {
 			var prov provider.Provider
 			if prov, err = provider.New(choice.Runtime, choice.Model); err == nil {
@@ -264,10 +303,7 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 		// deliberately when the project has actually changed.
 		// /refresh clears the context; rebuild it ranked against this message.
 		if a.Context == "" && !noContext {
-			a.Context = buildContextWithRuntime(ctx, cwd, line, m.choice.Model, m.choice.Runtime, style, false)
-			if st != nil {
-				a.Context = withMemories(a.Context, st, root)
-			}
+			a.Context = describe(line)
 		}
 
 		if sess != nil && sess.Title == "" {
@@ -276,8 +312,12 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 		}
 
 		var metrics *agent.Metrics
-		if err := renderAgentCollect(runCtx, a.Run(runCtx, line, images...), style, reasoning, &metrics); err != nil {
-			fmt.Fprintf(os.Stderr, "%s %v\n", style.yellow("error:"), err)
+		who := modelName(choice.Model.ID)
+		if m.routing {
+			who = class + " · " + who
+		}
+		if err := view.run(runCtx, a.Run(runCtx, line, images...), who, &metrics); err != nil {
+			view.line("  " + style.red("✗") + " " + clean(err.Error()))
 		}
 		scr.endRun()
 		cancel()

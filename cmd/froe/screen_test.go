@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -58,19 +59,36 @@ func TestApprovalKeys(t *testing.T) {
 // running hint (52 columns) wrapped, and every spinner tick printed a new
 // "working" line under the last (2026-12-27).
 func TestLiveAreaLinesFitNarrowWindows(t *testing.T) {
-	for _, w := range []int{20, 30, 49, 80} {
+	for _, w := range []int{1, 4, 8, 20, 30, 49, 80, 200} {
 		idle := &screen{fd: -1, st: style{on: true}}
 		armed := &screen{fd: -1, st: style{on: true}}
 		armed.ed.armed = true
 		running := &screen{fd: -1, st: style{on: true}, running: true, started: time.Now()}
 		asking := &screen{fd: -1, st: style{on: true}, asking: make(chan perms.Decision)}
 		for name, s := range map[string]*screen{"idle": idle, "armed": armed, "running": running, "asking": asking} {
+			s.label, s.dir = "auto · qwen4-35b-a3b", "~/development/qrl"
 			lines, _ := s.box(w, 20)
 			for _, l := range append(lines, s.statusLine(w)) {
 				if n := visibleWidth(l); n > w {
 					t.Errorf("%s at width %d: %d columns: %q", name, w, n, l)
 				}
 			}
+		}
+	}
+}
+
+// The box must fit whatever height the window leaves it, down to one row.
+func TestBoxFitsShortWindows(t *testing.T) {
+	for room := 1; room <= 12; room++ {
+		s := &screen{fd: -1, label: "m", dir: "~"}
+		s.ed.buf = []rune("one\ntwo\nthree\nfour\nfive\nsix\nseven")
+		s.ed.pos = len(s.ed.buf)
+		lines, cur := s.box(40, room)
+		if len(lines) > room {
+			t.Errorf("room %d: %d rows", room, len(lines))
+		}
+		if cur.row >= len(lines) || !strings.Contains(lines[cur.row], "seven") {
+			t.Errorf("room %d: cursor row %d is not the line being typed: %q", room, cur.row, lines)
 		}
 	}
 }

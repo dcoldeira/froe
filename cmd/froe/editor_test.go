@@ -174,3 +174,10 @@ func TestUpDownMoveRowsThenHistory(t *testing.T) {
 		t.Fatalf("down past history should restore the draft, got %q", string(e.buf))
 	}
 }
+
+func TestCursorReport(t *testing.T) {
+	ks, rest := decode([]byte("a\x1b[12;40Rb"))
+	if len(rest) != 0 || len(ks) != 3 || ks[1].kind != kCursor || ks[1].r != 12 || ks[2].r != 'b' {
+		t.Errorf("got %+v, rest %q", ks, rest)
+	}
+}

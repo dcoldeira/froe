@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"strconv"
@@ -67,6 +68,7 @@ const (
 	kInterrupt
 	kEOF
 	kRedraw
+	kCursor // the terminal says which row its cursor is on, in r
 )
 
 type key struct {
@@ -374,6 +376,20 @@ const (
 	pasteEnd   = "\x1b[201~"
 )
 
+// cursorReport reads "ESC [ row ; col R", the answer to askCursor.
+func cursorReport(b []byte) (row, n int) {
+	end := bytes.IndexByte(b, 'R')
+	if end < 0 || end > 16 {
+		return 0, 0
+	}
+	at, col, ok := strings.Cut(string(b[2:end]), ";")
+	row, err := strconv.Atoi(at)
+	if _, colErr := strconv.Atoi(col); !ok || err != nil || colErr != nil {
+		return 0, 0
+	}
+	return row, end + 1
+}
+
 func decodeEscape(b []byte) (key, int) {
 	if len(b) == 1 {
 		// A lone Escape. Sequences arrive in one read, so this is the key.
@@ -390,6 +406,9 @@ func decodeEscape(b []byte) (key, int) {
 			text = strings.ReplaceAll(text, "\r\n", "\n")
 			text = strings.ReplaceAll(text, "\r", "\n")
 			return key{kind: kText, text: text}, end + len(pasteEnd)
+		}
+		if row, n := cursorReport(b); n > 0 {
+			return key{kind: kCursor, r: rune(row)}, n
 		}
 		return decodeCSI(b)
 	case 'O':

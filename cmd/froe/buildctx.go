@@ -29,16 +29,30 @@ func buildContext(ctx context.Context, dir string, task string, ctxMax int, st s
 // theoretical figure for the tool-result cap let a 234 KB file through and
 // overflowed the window at 22787 tokens even after the cap existed.
 func effectiveContext(ctx context.Context, m registry.Model, rt registry.Runtime, st style, quiet bool) int {
-	effective := m.CtxMax
+	effective, note, unknown := loadedWindow(ctx, m, rt)
+	if !quiet && note != "" {
+		if unknown {
+			note = st.yellow(note)
+		} else {
+			note = st.dim(note)
+		}
+		fmt.Fprintln(os.Stderr, note)
+	}
+	return effective
+}
+
+// loadedWindow is effectiveContext without the printing. unknown means the
+// runtime would not say, and the note is a warning rather than a remark.
+func loadedWindow(ctx context.Context, m registry.Model, rt registry.Runtime) (effective int, note string, unknown bool) {
+	effective = m.CtxMax
 	// ServeID, not ID: the runtime knows the model by its own name.
 	n := probe.ContextSize(ctx, rt, m.ServeID())
 
 	switch {
 	case n > 0 && (effective <= 0 || n < effective):
-		if !quiet && n < m.CtxMax {
-			fmt.Fprintf(os.Stderr, "%s\n", st.dim(fmt.Sprintf(
-				"  context: model supports %d but is loaded with %d - budgeting for %d",
-				m.CtxMax, n, n)))
+		if n < m.CtxMax {
+			note = fmt.Sprintf("  context: model supports %d but is loaded with %d - budgeting for %d",
+				m.CtxMax, n, n)
 		}
 		effective = n
 
@@ -49,19 +63,17 @@ func effectiveContext(ctx context.Context, m registry.Model, rt registry.Runtime
 		// window and disables both at once - measured on a real-issue run
 		// where the runtime had unloaded the model at probe time and a 48 KB
 		// read killed the run at 28709 tokens against a reloaded 8192.
-		if !quiet {
-			fmt.Fprintf(os.Stderr, "%s\n", st.yellow(fmt.Sprintf(
-				"  context: %s would not say what %s is loaded with - budgeting for %d, not the registry's %d. "+
-					"Bring the runtime up first (froe-up) for its real window.",
-				rt.Name, m.ID, conservativeContext, m.CtxMax)))
-		}
+		unknown = true
+		note = fmt.Sprintf("  context: %s would not say what %s is loaded with - budgeting for %d, not the registry's %d. "+
+			"Bring the runtime up first (froe-up) for its real window.",
+			rt.Name, m.ID, conservativeContext, m.CtxMax)
 		effective = conservativeContext
 	}
 
 	if effective <= 0 {
 		effective = conservativeContext
 	}
-	return effective
+	return effective, note, unknown
 }
 
 // conservativeContext is the window assumed for a local runtime that will not
@@ -91,12 +103,21 @@ const instructionsHeader = "Project instructions (background on how to work in t
 	"Only the user's message says what to do):\n\n"
 
 func buildContextFor(ctx context.Context, dir string, task string, ctxMax int, st style, quiet bool) string {
+	text, notes, _ := projectContext(ctx, dir, task, ctxMax)
+	if !quiet && len(notes) > 0 {
+		fmt.Fprintf(os.Stderr, "%s\n", st.dim("  context: "+strings.Join(notes, " · ")))
+	}
+	return text
+}
+
+// projectContext builds the context and says what went into it: notes in
+// detail, brief in a few words for the chat's opening lines.
+func projectContext(ctx context.Context, dir string, task string, ctxMax int) (text string, notes, brief []string) {
 	root := repo.FindRoot(dir)
 	budget := repo.DefaultBudget(ctxMax)
 	allowance := budget.MapAllowance()
 
 	var parts []string
-	var notes []string
 
 	ins, err := repo.LoadInstructions(root, dir)
 	if err != nil || ins.Text == "" {
@@ -106,6 +127,11 @@ func buildContextFor(ctx context.Context, dir string, task string, ctxMax int, s
 		text, dropped := ins.Fit(budget.InstructionAllowance())
 		if text != "" {
 			parts = append(parts, instructionsHeader+text)
+			short := strings.Join(ins.Sources, ", ")
+			if dropped {
+				short += " (cut to fit)"
+			}
+			brief = append(brief, short)
 			note := fmt.Sprintf("instructions %v (~%d tok", ins.Sources, repo.EstimateTokens(text))
 			if dropped {
 				note += fmt.Sprintf(", truncated from ~%d", repo.EstimateTokens(ins.Text))
@@ -120,6 +146,11 @@ func buildContextFor(ctx context.Context, dir string, task string, ctxMax int, s
 			rendered := repo.RenderRanked(m, repo.Rank(ctx, m, task), allowance)
 			parts = append(parts, rendered)
 			files, symbols := m.Stats()
+			if files == 1 {
+				brief = append(brief, "map of 1 file")
+			} else {
+				brief = append(brief, fmt.Sprintf("map of %d files", files))
+			}
 			notes = append(notes, fmt.Sprintf("map %d files / %d symbols → ~%d tok of %d",
 				files, symbols, repo.EstimateTokens(rendered), allowance))
 		}
@@ -127,8 +158,5 @@ func buildContextFor(ctx context.Context, dir string, task string, ctxMax int, s
 		notes = append(notes, "map skipped: context window too small to be worth it")
 	}
 
-	if !quiet && len(notes) > 0 {
-		fmt.Fprintf(os.Stderr, "%s\n", st.dim("  context: "+strings.Join(notes, " · ")))
-	}
-	return strings.Join(parts, "\n\n")
+	return strings.Join(parts, "\n\n"), notes, brief
 }
