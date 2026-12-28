@@ -72,8 +72,8 @@ quant         = "Q4_K_M"
 size_gb       = 0.99
 ctx_max       = 32768
 tool_strategy = "react"
-roles         = ["fast", "commit"]
-notes         = "Drives `froe commit`. Too weak for reliable tool calling - fast and commit roles only. The CPU-pinned twin below shares the fast role and the same size_gb, so a size tie between them falls to ID order and picks the CPU one. Measured 2026-09-15 on the same diff with both cold: 71.8s CPU against 7.5s here. The commit role names this model outright rather than relying on that."
+roles         = ["fast"]
+notes         = "Drove `froe commit` until 2026-12-28. Too weak for reliable tool calling. On one three-file diff that day it wrote \"froe doctor --json\" as the whole message in 3s; Qwen4 described the change correctly in 14s. Still usable with froe commit -model."
 
 # VRAM CONTENTION: on a 4 GB card a GPU-resident model (Bonsai holds 3.8 GB)
 # leaves nothing for a second one, and Ollama does NOT fall back to CPU - it
@@ -210,7 +210,7 @@ quant         = "UD-Q3_K_XL"
 size_gb       = 19.4                # held in RAM + VRAM; the n-gram table adds 11.5 GB of disk
 ctx_max       = 1048576
 tool_strategy = "native"
-roles         = ["default", "main", "quick", "careful"]   # one model per llama-server: both routes
+roles         = ["default", "main", "quick", "careful", "commit"]   # one model per llama-server: both routes
 notes         = "MEASURED 2026-12-23 on the reference laptop, llama.cpp master of that day, CUDA, one slot, 32K window, thinking effort low: 30/30 on the eval in 12m06s. ~17-22 tok/s generation and ~240-320 tok/s prompt reading with 6K tokens in context, ~7 GB of VRAM. Follow-up turns reuse the prompt. Thinking high, the model's own default, is not measured."
 
 # Qwen3-Coder-30B-A3B: a mixture-of-experts coder, 30.5B parameters with 3.3B
@@ -292,7 +292,7 @@ notes         = "Expect a CPU-bound crawl on 8 GB VRAM. Run the eval on a subset
 # NONE of them carry the `fast` or `commit` roles, deliberately. Those roles run
 # often and on every release, and routing them to a billed endpoint by default is
 # how a personal card gets a surprising month. `froe commit` stays on the local
-# 1.5B, where it is 7.5s and free.
+# default model.
 #
 # No size_gb or peak_mb: they run on someone else's hardware, so local memory
 # says nothing about them. `froe doctor` reports them as `hosted`.

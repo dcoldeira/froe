@@ -142,12 +142,8 @@ froe do --model qwen3-coder-30b-colibri "..."
 Without it everything else works, and froe says what is missing.
 
 **Other open-source runtimes** work through the same adapter, such as Ollama
-(set `num_ctx`; its 4096 default silently truncates). `froe commit` uses a small model on
-Ollama:
-
-```bash
-ollama pull qwen2.5-coder:1.5b
-```
+(set `num_ctx`; its 4096 default silently truncates). None of them is needed:
+everything froe does, `froe commit` included, uses the default model.
 
 ## 5. Machine profile
 
@@ -164,7 +160,7 @@ ram_mb  = <from `froe doctor`>
 threads = <from `froe doctor`>
 
 [roles]
-fast  = "qwen2.5-coder:1.5b"     # commit messages, classification
+fast  = "<id from froe doctor>"  # short jobs, classification
 main  = "<id from froe doctor>"  # everyday editing
 heavy = "<id from froe doctor>"  # multi-file reasoning
 ```

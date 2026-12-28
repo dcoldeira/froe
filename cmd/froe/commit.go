@@ -17,14 +17,9 @@ import (
 )
 
 // commitRolePreference tries the dedicated "commit" role first, then falls
-// back. A commit message is a short, tightly shaped job - exactly what a small
-// model is good at - and the main model would spend minutes of local inference
-// on it.
-//
-// The dedicated role exists because "fast" alone is ambiguous here: two models
-// share it at the same size_gb, and the tie falls to ID order, which picks the
-// CPU-pinned one - 71.8s against 7.5s on the same diff with both cold,
-// measured 2026-09-15.
+// back. The shipped registry gives that role to the default model: it is
+// already loaded, needs no second runtime, and writes a message worth keeping
+// where a 1.5B one often did not (measured 2026-12-28, see models.toml).
 var commitRolePreference = []string{"commit", "fast", "main", "heavy"}
 
 // maxDiffShare is the fraction of the context window the diff may occupy,
@@ -241,7 +236,8 @@ func generateCommitMessage(ctx context.Context, stat, diff, modelID string, st s
 		{Role: provider.RoleSystem, Content: commitSystemPrompt},
 		{Role: provider.RoleUser, Content: prompt},
 	})
-	req.MaxTokens = 512
+	// Thinking counts against this, and the default model may think for 512.
+	req.MaxTokens = 1536
 	req.Temperature = 0.2
 
 	events, err := p.Chat(ctx, req)

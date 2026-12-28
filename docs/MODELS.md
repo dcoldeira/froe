@@ -52,7 +52,7 @@ ram_mb  = 15615
 threads = 20
 
 [roles]                          # which model plays which part, on THIS box
-fast  = "qwen2.5-coder:1.5b"     # commit messages, classification, naming
+fast  = "qwen2.5-coder:1.5b"     # classification, naming
 main  = "qwen4-35b-a3b-llamacpp" # interactive editing
 heavy = "remote-workstation"     # multi-file reasoning — delegated
 
@@ -61,8 +61,9 @@ base_url = "http://192.168.1.42:8080/v1"
 model    = "<the model that machine serves>"
 ```
 
-Three roles, not one. Sending a commit-message request to a 35B is waste; the
-1.5B already does it well and returns instantly. The router (§4) exploits this.
+Three roles, not one, so a machine that can hold two models can send short jobs
+to a small one. On one 8 GB card that is not worth a second runtime: commit
+messages go to the default model, through the `commit` role.
 
 ## 3. Model registry
 
@@ -95,7 +96,8 @@ Maps task kind → role → model, per machine:
 
 | Task | Role | Rationale |
 |---|---|---|
-| commit message, branch name, classify | `fast` | Small model is sufficient and instant |
+| commit message | `commit` | The default model: already loaded, and a 1.5B wrote poor messages |
+| branch name, classify | `fast` | Small model is sufficient and instant |
 | single-file edit, explain, review | `main` | Needs code competence, bounded context |
 | multi-file refactor, architecture, debugging | `heavy` | Needs real reasoning; worth the latency or the hop |
 

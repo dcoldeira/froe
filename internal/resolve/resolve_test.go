@@ -190,25 +190,21 @@ func TestChooseByRoleBreaksSizeTiesByTheOrderGiven(t *testing.T) {
 	}
 }
 
-// The preference that actually matters, pinned against the real catalogue:
-// `froe commit` must land on the model marco used (7.5s cold), not its
-// CPU-pinned twin (71.8s). A dedicated role says so outright instead of hoping
-// a size tie breaks the right way.
-func TestDefaultCatalogueGivesCommitTheFastGPUModel(t *testing.T) {
+// `froe commit` must work with nothing but the default model installed, so the
+// shipped catalogue gives both roles to the same one.
+func TestDefaultCatalogueGivesCommitTheDefaultModel(t *testing.T) {
 	cat, err := registry.Load(t.TempDir()) // no user overrides: the built-in defaults
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	got, ok := ChooseByRole(cat.Models, []string{"commit"}, func(string) bool { return true }, nil)
+	any := func(string) bool { return true }
+	commit, ok := ChooseByRole(cat.Models, []string{"commit"}, any, nil)
 	if !ok {
-		t.Fatal("no model carries the commit role - `froe commit` would fall back to a size tie")
+		t.Fatal("no model carries the commit role")
 	}
-	if got.ID != "qwen2.5-coder:1.5b" {
-		t.Errorf("commit role resolves to %q, want qwen2.5-coder:1.5b", got.ID)
-	}
-	if strings.Contains(got.ID, "-cpu") {
-		t.Errorf("commit resolved to the CPU-pinned model %q - measured 70s against 4s", got.ID)
+	def, ok := ChooseByRole(cat.Models, []string{"default"}, any, nil)
+	if !ok || commit.ID != def.ID {
+		t.Errorf("commit role resolves to %q, the default model is %q", commit.ID, def.ID)
 	}
 }
 

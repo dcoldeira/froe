@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/dcoldeira/froe/internal/probe"
 )
 
 // ANSI styling, disabled when stdout is not a terminal or NO_COLOR is set.
@@ -63,9 +66,42 @@ func (s style) marker(f Fit) string {
 	}
 }
 
-// Render writes the human-readable report.
-func Render(w io.Writer, r *Report) {
+// usableOnly keeps the models this machine can use now and the runtimes that are
+// up. The default model and its runtime always stay: when they are what is
+// missing, that is the one thing the report has to say.
+func usableOnly(r *Report) ([]ModelReport, []probe.Report) {
+	var models []ModelReport
+	need := map[string]bool{}
+	for _, m := range r.Models {
+		keep := slices.Contains(m.Roles, "default")
+		if keep {
+			need[m.Runtime] = true
+		}
+		switch m.Fit {
+		case FitResident, FitOffload, FitCPU, FitServing, FitHosted:
+			keep = true
+		}
+		if keep {
+			models = append(models, m)
+		}
+	}
+	var runtimes []probe.Report
+	for _, rt := range r.Runtimes {
+		if rt.OK || need[rt.Name] {
+			runtimes = append(runtimes, rt)
+		}
+	}
+	return models, runtimes
+}
+
+// Render writes the human-readable report: what is usable here, or with all
+// everything in the registry.
+func Render(w io.Writer, r *Report, all bool) {
 	s := newStyle(w)
+	models, runtimes := r.Models, r.Runtimes
+	if !all {
+		models, runtimes = usableOnly(r)
+	}
 
 	fmt.Fprintln(w, s.bold("\nHost"))
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -83,7 +119,7 @@ func Render(w io.Writer, r *Report) {
 
 	fmt.Fprintln(w, s.bold("\nRuntimes"))
 	tw = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	for _, rt := range r.Runtimes {
+	for _, rt := range runtimes {
 		glyph := s.red("✕")
 		if rt.OK {
 			glyph = s.green("●")
@@ -103,7 +139,7 @@ func Render(w io.Writer, r *Report) {
 	tw = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintf(tw, "   \t%s\t%s\t%s\t%s\t%s\t%s\n",
 		s.dim("MODEL"), s.dim("FIT"), s.dim("DISK"), s.dim("PEAK"), s.dim("GPU"), s.dim("RUNTIME"))
-	for _, m := range r.Models {
+	for _, m := range models {
 		peak := gb(m.PeakMB)
 		if !m.PeakMeasured {
 			peak = "~" + peak
@@ -127,7 +163,7 @@ func Render(w io.Writer, r *Report) {
 
 	// Reasons, only where something is wrong — the table stays scannable.
 	var notes []string
-	for _, m := range r.Models {
+	for _, m := range models {
 		if m.Reason != "" {
 			notes = append(notes, fmt.Sprintf("  %s %s", s.dim(m.ID+":"), m.Reason))
 		}
@@ -139,6 +175,10 @@ func Render(w io.Writer, r *Report) {
 
 	fmt.Fprintln(w, s.dim("\n  ~peak = estimated from disk size, not measured. `froe bench` replaces these."))
 	summary(w, s, r)
+	if n := len(r.Models) - len(models) + len(r.Runtimes) - len(runtimes); n > 0 {
+		fmt.Fprintln(w, s.dim(fmt.Sprintf("  not usable here: %d models, %d runtimes - froe doctor --all lists them",
+			len(r.Models)-len(models), len(r.Runtimes)-len(runtimes))))
+	}
 	fmt.Fprintln(w)
 }
 

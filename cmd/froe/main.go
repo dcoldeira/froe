@@ -31,7 +31,7 @@ usage:
   froe sessions [flags]       list or replay past conversations
   froe memory [flags]         durable facts about this project
   froe commit [flags]         write a commit message from the staged diff
-  froe doctor [--json]        report what this machine can actually run
+  froe doctor [--all|--json]  report what this machine can actually run
   froe rpc                    JSON-RPC over stdio (used by the Neovim plugin)
   froe version
 
@@ -117,7 +117,17 @@ func chatByDefault(args []string, tty bool) bool {
 }
 
 func runDoctor(ctx context.Context, args []string) error {
-	asJSON := len(args) > 0 && args[0] == "--json"
+	var asJSON, all bool
+	for _, a := range args {
+		switch strings.TrimLeft(a, "-") {
+		case "json":
+			asJSON = true
+		case "all":
+			all = true
+		default:
+			return fmt.Errorf("unknown argument %q (usage: froe doctor [--all] [--json])", a)
+		}
+	}
 
 	rep, err := doctor.Run(ctx)
 	if err != nil {
@@ -129,6 +139,6 @@ func runDoctor(ctx context.Context, args []string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(rep)
 	}
-	doctor.Render(os.Stdout, rep)
+	doctor.Render(os.Stdout, rep, all)
 	return nil
 }
