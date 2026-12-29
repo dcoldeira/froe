@@ -40,3 +40,18 @@ func TestNoSelectionNamesTheFile(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// Without a selection, "here" is the cursor: the place and its code go along,
+// unsaved text included, and the request still comes last.
+func TestCursorPlaceGoesWithTheRequest(t *testing.T) {
+	got := withEditorContext("add a way to run this", rpc.RunParams{
+		File: "due.dart", Cursor: 4, StartLine: 1, EndLine: 5, Around: "class A {}"})
+	for _, want := range []string{"due.dart", "line 4", "Lines 1-5", "class A {}"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q:\n%s", want, got)
+		}
+	}
+	if !strings.HasSuffix(got, "add a way to run this") {
+		t.Errorf("request is not last:\n%s", got)
+	}
+}

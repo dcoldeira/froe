@@ -270,15 +270,20 @@ func (a acceptEdits) Ask(req perms.Request) perms.Decision {
 // lines 5-5 of :" after the question - blank because the buffer was unsaved -
 // it answered "I cannot see or interpret selections".
 func withEditorContext(task string, p rpc.RunParams) string {
+	where := "an unsaved buffer (not a file on disk)"
+	if p.File != "" {
+		where = p.File
+	}
 	if p.Selection == "" {
+		if p.Around != "" {
+			return fmt.Sprintf("The user is in %s with the cursor on line %d. \"This\" and \"here\" mean that place. "+
+				"Lines %d-%d as they are in the editor:\n\n```\n%s\n```\n\nThe user's request: %s",
+				where, p.Cursor, p.StartLine, p.EndLine, p.Around, task)
+		}
 		if p.File != "" {
 			return fmt.Sprintf("%s\n\n(The user is editing %s.)", task, p.File)
 		}
 		return task
-	}
-	where := "an unsaved buffer (not a file on disk)"
-	if p.File != "" {
-		where = p.File
 	}
 	return fmt.Sprintf("The user highlighted this text in %s, lines %d-%d. "+
 		"It is included here in full - you can read it directly, no tool is needed:\n\n"+

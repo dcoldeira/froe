@@ -4,9 +4,9 @@ A thin Neovim client for the `froe` binary. It speaks newline-delimited
 JSON-RPC over stdio — the LSP pattern — so the editor and the terminal share one
 implementation, one session store and one set of tools.
 
-**The plugin holds no agent logic.** It is a transport and a renderer. If it
-grows past ~500 lines, something has leaked out of the binary
-(`docs/ARCHITECTURE.md` §8). Currently ~580, so it is due a trim.
+**The plugin holds no agent logic.** It says where you are in the code, and shows
+what comes back. Everything about models and tools is in the binary
+(`docs/ARCHITECTURE.md` §8).
 
 ## Install
 
@@ -50,22 +50,40 @@ rebuilding the binary, run `:FroeRestart` so the plugin starts the new one.
 1. Open Neovim in the project: `cd your-project && nvim .`
 2. Nothing to load by hand: with no `model` set, froe routes each task to a
    quick or a careful model and loads it itself, when the runtime has a `load`
-   command in `runtimes.toml`. The output split shows which class, which model
+   command in `runtimes.toml`. The log shows which class, which model
    and why, e.g. `⇢ careful → <model> (it asks for a count ...)`. To use one
    model for everything, `:FroeModel <id>`; `:FroeModel auto` goes back.
    `<leader>dl` (`:FroeLaunch`) still runs your `launch` command, if set.
-3. `<leader>dd` puts `:Froe ` on the command line. Type the task and press
-   Enter, e.g. `:Froe where is the witness value computed?`
-4. The answer streams into an output split on the right. If you do not see it,
-   `<leader>do` (`:FroeOpen`) brings it back.
+3. Ask from the code, in one of three ways. The code keeps the whole screen:
+   while froe works there is a note in the bottom right corner, and the answer
+   pops up by the cursor.
 
-**The task goes on the command line, not into a buffer.** froe is not a chat
-window you type into; the output split is read-only.
+**Ask.** `<leader>dd`, and type the question. froe is told the file, the line and
+the code around it, saved or not, so "this" and "here" work. Select lines first
+to ask about exactly those.
 
-**To ask about specific lines**, select them (`V` and a motion), press
-`<leader>dd`, and type the question. The selected text is sent with it, so this
-works on an unsaved buffer too. Without a selection, froe only sees files on
-disk: save (`:w`) before asking about a file you are editing.
+**Write it as a comment.** Start a comment with `froe:` in the language's own
+style, put the cursor on it and press `<leader>dx`:
+
+```dart
+// froe: add a main that multiplies 3 by 4
+// and prints the result
+```
+
+`# froe:`, `-- froe:`, `/* froe: ... */` and `<!-- froe: ... -->` work the same.
+Nothing happens until you press the key. When the change is made the comment is
+taken out, but it stays in the session, so "now make it take arguments" works. If
+you decline the change, the comment stays.
+
+**Improve a sketch.** Select rough code and press `<leader>di`. Enter is enough,
+or say how.
+
+**The answer** closes when the cursor moves on. `<leader>da` brings it back as
+often as you like, and pressed again steps into it, to scroll or copy; `q`
+closes it. `<leader>dh` lists what you asked before, and `<leader>do` opens the
+log of the whole session.
+
+froe saves the file before it starts, because it edits what is on disk.
 
 **Long prompts: copy, then `<leader>dc`.** Neovim keeps only the first line of
 a multi-line paste into the command line, so a prompt that wrapped when you
@@ -79,30 +97,38 @@ stops the current one.
 
 | Command | Does |
 |---|---|
-| `:Froe <task>` | run a task in the project |
+| `:Froe <task>` | run a task, told where the cursor is |
+| `:FroeAsk` | ask in a small box; with a range, about those lines |
+| `:FroeDo` | carry out the `froe:` comment at the cursor |
+| `:FroeImprove` | turn the selected sketch into working code |
+| `:FroeAnswer` | show the last answer again, or step into it |
+| `:FroeHistory` | show an earlier answer of this session |
+| `:FroeResume` | go on from the project's last session |
 | `:FroeVisual <task>` | run a task scoped to the visual selection |
 | `:FroePaste` | run the task on the system clipboard, lines joined |
 | `:FroeStop` | cancel the running task |
-| `:FroeOpen` / `:FroeClose` | show or hide the output split |
-| `:FroeClear` | clear the output |
+| `:FroeOpen` / `:FroeClose` | show or hide the log |
+| `:FroeClear` | clear the log |
 | `:FroeLaunch` | bring the model runtime up (runs `launch` from your config) |
 | `:FroeModel [id]` | show the model, pin another registry id, or `auto` to route per task (restarts the backend) |
 | `:FroeRestart` | restart the backing process, e.g. after rebuilding `froe` |
 
 Default keymaps (disable with `keys = false`):
 
-- `<leader>dd` — task (normal), task on selection (visual)
+- `<leader>dd` — ask about here (normal), about the selection (visual)
+- `<leader>dx` — do the `froe:` comment
+- `<leader>di` — improve the sketch (visual)
+- `<leader>da` — the answer again; `<leader>dh` — earlier answers
 - `<leader>dc` — task from the clipboard (not `dp`: LazyVim/snacks use it for the profiler)
 - `<leader>dl` — launch the model runtime
 - `<leader>ds` — stop
-- `<leader>do` — open output
+- `<leader>do` — open or close the log
 
 ## Approvals
 
-Mutating tools prompt through `vim.fn.confirm` — Allow / Deny / Always. The Go
-side genuinely blocks on the answer, so a dialog you ignore stalls the run
-rather than silently proceeding. An editor that cannot answer is treated as a
-denial, never as consent.
+Before froe edits a file or runs a command, a pop-up shows the change or the
+command: `y` allows it, `n` or Esc declines, `a` allows that tool from now on.
+Enter is not an answer. The Go side genuinely blocks on it.
 
 `mode = "accept-edits"` auto-approves file edits but still asks before shell
 commands. `mode = "yolo"` approves everything the hard denylist has not already
@@ -113,3 +139,9 @@ refused.
 Sessions, project memory and the repo map are the same store, so a conversation
 started in the terminal is visible to `froe sessions`, and a fact learned in
 Neovim is remembered on the command line.
+
+## Tests
+
+```bash
+nvim --headless -u NONE -l nvim/tests/run.lua
+```

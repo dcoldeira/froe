@@ -3,13 +3,18 @@
 -- publishable without shipping anyone's personal config.
 return {
   "dcoldeira/froe",
-  cmd = { "Froe", "FroeVisual", "FroeOpen", "FroeLaunch" },
+  cmd = { "Froe", "FroeVisual", "FroeOpen", "FroeLaunch", "FroeAsk", "FroeImprove", "FroeDo", "FroeAnswer",
+    "FroeHistory", "FroeResume" },
   keys = {
-    { "<leader>dd", ":Froe ", desc = "froe: task" },
-    { "<leader>dd", ":FroeVisual ", mode = "v", desc = "froe: task on selection" },
+    { "<leader>dd", "<cmd>FroeAsk<cr>", desc = "froe: ask about here" },
+    { "<leader>dd", ":FroeAsk<cr>", mode = "v", silent = true, desc = "froe: ask about the selection" },
+    { "<leader>di", ":FroeImprove<cr>", mode = "v", silent = true, desc = "froe: improve the sketch" },
+    { "<leader>dx", "<cmd>FroeDo<cr>", desc = "froe: do the froe: comment" },
+    { "<leader>da", "<cmd>FroeAnswer<cr>", desc = "froe: answer again" },
+    { "<leader>dh", "<cmd>FroeHistory<cr>", desc = "froe: earlier answers" },
     { "<leader>dl", "<cmd>FroeLaunch<cr>", desc = "froe: launch model runtime" },
     { "<leader>ds", "<cmd>FroeStop<cr>", desc = "froe: stop" },
-    { "<leader>do", "<cmd>FroeOpen<cr>", desc = "froe: output" },
+    { "<leader>do", function() require("froe.ui").toggle() end, desc = "froe: session log" },
   },
   config = function(plugin)
     vim.opt.runtimepath:append(plugin.dir .. "/nvim")

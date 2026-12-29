@@ -6,6 +6,8 @@
 
 local rpc = require("froe.rpc")
 local ui = require("froe.ui")
+local popup = require("froe.popup")
+local instruct = require("froe.instruct")
 
 local M = {}
 
@@ -32,6 +34,12 @@ M.config = {
 
 local client = nil
 local busy = false
+local edited = false -- the current run has changed a file
+local resume = false -- the next run goes on from the project's last session
+
+-- What was asked in this Neovim and what came back, newest last. The model has
+-- its own copy: the session's history in the Go binary.
+local asked = {}
 
 local function notify(msg, level)
   vim.notify("froe: " .. msg, level or vim.log.levels.INFO)
@@ -55,10 +63,8 @@ local function approve(params)
       end
     end
   end
-  local choice = vim.fn.confirm("froe wants to " .. prompt, "&Allow\n&Deny\nA&lways", 2)
-  if choice == 1 then return "allow" end
-  if choice == 3 then return "always" end
-  return "deny"
+  popup.note(nil)
+  return popup.approve(prompt, params.detail or "", params.tool == "edit_file")
 end
 
 local function on_event(p)
@@ -88,14 +94,30 @@ local function on_event(p)
     -- One line, like the terminal: an edit's arguments are the whole old and
     -- new text, which the approval shows properly as a diff.
     ui.line(ui.clip("  ▸ " .. (p.tool or "") .. " " .. (p.args or ""):gsub("\n", " ")))
+    ui.doing(M._what(p.tool or "", p.args or ""))
   elseif p.kind == "tool_result" then
     local first = vim.split(p.result or "", "\n", { plain = true })[1] or ""
     ui.line("    " .. first:sub(1, 120))
+    if (p.tool == "edit_file" or p.tool == "write_file") and first:sub(1, 6) ~= "error:" then
+      edited = true
+    end
   elseif p.kind == "denied" then
     ui.line("    declined")
   elseif p.kind == "error" then
     ui.line("  error: " .. (p.text or ""))
   end
+end
+
+--- A tool call in a few words, for the corner note.
+function M._what(tool, args)
+  local ok, a = pcall(vim.json.decode, args)
+  a = ok and type(a) == "table" and a or {}
+  local path = a.path and vim.fn.fnamemodify(a.path, ":t")
+  if tool == "read_file" then return "reading " .. (path or "a file") end
+  if tool == "edit_file" or tool == "write_file" then return "writing " .. (path or "a file") end
+  if tool == "bash" then return "running " .. (a.command or "a command") end
+  if tool == "grep" or tool == "glob" then return "searching " .. (a.pattern or "") end
+  return tool
 end
 
 --- Start the binary and handshake, if not already running.
@@ -124,50 +146,124 @@ local function ensure_client(cb)
   end)
 end
 
---- Run a task. selection is optional {text, file, start_line, end_line}.
-function M.run(task, selection)
+--- Where the user is: the file, the line, and the code around it as it is in the
+--- editor, saved or not.
+local function here()
+  if vim.bo.buftype ~= "" then return {} end
+  local line, count = vim.fn.line("."), vim.api.nvim_buf_line_count(0)
+  local first, last = math.max(1, line - 30), math.min(count, line + 30)
+  return {
+    file = vim.fn.expand("%:."), cursor = line, start_line = first, end_line = last,
+    around = table.concat(vim.api.nvim_buf_get_lines(0, first - 1, last, false), "\n"),
+  }
+end
+
+--- froe edits files, so what is on screen has to be on disk first. Otherwise
+--- its change and the unsaved one would be two versions of the file.
+local function save()
+  if vim.bo.modified and vim.bo.buftype == "" and vim.fn.expand("%") ~= "" then
+    vim.cmd("silent update")
+  end
+end
+
+--- Bring a buffer up to date with what froe wrote. False when the user has typed
+--- in it meanwhile: then there are two versions, and choosing is up to them.
+---
+--- Not left to :checktime, which goes by the file's time and can miss a change
+--- made right after our own save. Saving after that would undo froe's work.
+local function reload(buf)
+  if not vim.api.nvim_buf_is_valid(buf) or vim.api.nvim_buf_get_name(buf) == "" or vim.bo[buf].buftype ~= "" then
+    return true
+  end
+  local ok, disk = pcall(vim.fn.readfile, vim.api.nvim_buf_get_name(buf))
+  if not ok or vim.deep_equal(disk, vim.api.nvim_buf_get_lines(buf, 0, -1, false)) then return true end
+  if vim.bo[buf].modified then return false end
+  vim.api.nvim_buf_call(buf, function()
+    local view = vim.fn.winsaveview()
+    vim.cmd("silent edit!")
+    vim.fn.winrestview(view)
+  end)
+  return true
+end
+
+local function show(entry)
+  popup.show_answer(entry.answer, entry.title)
+end
+
+--- The run is over: say so where the user is now. An answer pops up by the
+--- cursor, unless they are typing or somewhere else, and then a note does.
+local function finish(entry, buf)
+  table.insert(asked, entry)
+  if vim.api.nvim_get_current_buf() == buf and vim.fn.mode() == "n" then
+    show(entry)
+  else
+    popup.flash("froe: done - <leader>da shows the answer")
+  end
+end
+
+--- Run a task. place is where it is about: here(), or a selection {text, file,
+--- start_line, end_line}. opts.title names it in the pop-ups and opts.done is
+--- called when it ends well.
+function M.run(task, place, opts)
+  opts = opts or {}
   if busy then
     return notify("already running — :FroeStop to cancel", vim.log.levels.WARN)
   end
-  ensure_client(function(ok)
-    if not ok then return end
-    ui.open()
-    ui.line("")
-    ui.line("❯ " .. task)
+  place = place or here()
+  local buf = vim.api.nvim_get_current_buf()
+  local title = opts.title or task
+  busy, edited = true, false
+  ui.run_started()
 
-    local params = { task = task, mode = M.config.mode }
-    if selection then
-      params.file = selection.file
-      params.selection = selection.text
-      params.start_line = selection.start_line
-      params.end_line = selection.end_line
+  ensure_client(function(ok)
+    if not ok then
+      busy = false
+      return ui.run_ended()
     end
+    ui.line("")
+    ui.line("❯ " .. title .. (place.file and place.file ~= "" and ("  (%s:%d)"):format(place.file, place.cursor or place.start_line) or ""))
+
+    local params = {
+      task = task, mode = M.config.mode, resume = resume or nil,
+      file = place.file, selection = place.text, around = place.around, cursor = place.cursor,
+      start_line = place.start_line, end_line = place.end_line,
+    }
 
     -- Start the indicator immediately, not on the first reasoning event.
     -- The dead time is BEFORE any event arrives: model load and prefill emit
-    -- nothing, so a spinner keyed on reasoning leaves the split looking frozen
+    -- nothing, so a spinner keyed on reasoning leaves the screen looking frozen
     -- for exactly the stretch the user most needs to see is alive. Measured:
     -- 58s for a greeting, of which the first ~50 produced no output at all.
     ui.spinner_start()
 
-    busy = true
     client:request("run", params, function(result, err)
-      busy = false
+      busy, resume = false, false
       ui.spinner_stop()
       ui.flush()
+      ui.run_ended()
+      -- Files may have changed underneath open buffers, also when it failed.
+      local current = true
+      if edited then current = reload(buf) end
+      if current then
+        vim.cmd("silent! checktime")
+      else
+        notify("you typed in this file while froe changed it. :e! takes froe's version, :w! keeps yours",
+          vim.log.levels.WARN)
+      end
       if err then
         if err.code == -32800 then
           ui.line("  cancelled")
-        else
-          ui.line("  error: " .. (err.message or "?"))
+          return popup.flash("froe: cancelled")
         end
-        return
+        ui.line("  error: " .. (err.message or "?"))
+        return finish({ title = title, answer = "**It did not finish:** " .. (err.message or "?")
+          .. "\n\n`<leader>do` shows what it did." }, buf)
       end
       ui.line(("  %d turns · %d tool calls · %d tokens · %.1fs"):format(
         result.turns or 0, result.tool_calls or 0, result.tokens or 0,
         (result.elapsed_ms or 0) / 1000))
-      -- Files may have changed underneath open buffers.
-      vim.cmd("checktime")
+      if opts.done then opts.done(edited and current) end
+      finish({ title = title, answer = result.answer ~= "" and result.answer or "Done." }, buf)
     end)
   end)
 end
@@ -187,6 +283,73 @@ local function visual_selection()
   }
 end
 
+--- Ask about the place the cursor is at, or about a selection.
+function M.ask(selection)
+  local place = selection or here()
+  local about = selection and ("lines %d-%d"):format(selection.start_line, selection.end_line) or "here"
+  vim.ui.input({ prompt = "froe, " .. about .. ": " }, function(task)
+    if not task or vim.trim(task) == "" then return end
+    save()
+    M.run(task, place)
+  end)
+end
+
+--- Turn a selected sketch into working code.
+function M.improve(selection)
+  vim.ui.input({ prompt = "froe, improve this (Enter, or say how): " }, function(how)
+    if not how then return end
+    save()
+    how = vim.trim(how)
+    M.run("Change the highlighted code in the file. It is a sketch: keep its idea, its names and its style, and "
+      .. "make it correct and complete. Change nothing outside it that this does not need."
+      .. (how ~= "" and " In particular: " .. how or ""), selection,
+      { title = "improve: " .. (how ~= "" and how or "the sketch") })
+  end)
+end
+
+--- Carry out the "froe:" comment at the cursor, then take the comment out. It
+--- stays in the session, so later requests can refer to it.
+function M.instruction()
+  local buf = vim.api.nvim_get_current_buf()
+  local item, why = instruct.at(vim.api.nvim_buf_get_lines(buf, 0, -1, false), vim.fn.line("."))
+  if not item then return notify(why, vim.log.levels.WARN) end
+  vim.api.nvim_win_set_cursor(0, { item.first, 0 })
+  save()
+  M.run(("Carry out this instruction. The user wrote it as a comment on lines %d-%d of the file, where its result "
+    .. "belongs:\n\n%s\n\nLeave the comment itself alone: it is taken out for you afterwards."):format(item.first, item.last, item.text),
+    nil, { title = item.text:gsub("\n", " "), done = function(changed)
+      -- Nothing changed, for example because the edit was declined: the
+      -- instruction is still to be done, so it stays.
+      if changed and vim.api.nvim_buf_is_valid(buf) and instruct.remove(buf, item) then
+        vim.api.nvim_buf_call(buf, function() vim.cmd("silent update") end)
+      end
+    end })
+end
+
+--- Show the last answer again; once it is showing, step into it.
+function M.answer()
+  if popup.answer_shown() then return popup.focus_answer() end
+  if #asked == 0 then return notify("nothing asked yet") end
+  show(asked[#asked])
+end
+
+--- Pick an earlier question and show its answer again.
+function M.history()
+  if #asked == 0 then return notify("nothing asked yet") end
+  local items = {}
+  for i = #asked, 1, -1 do table.insert(items, asked[i]) end
+  vim.ui.select(items, { prompt = "froe: asked in this session", format_item = function(e) return e.title end },
+    function(e) if e then vim.schedule(function() show(e) end) end end)
+end
+
+--- Go on from the project's last session, in an earlier Neovim or the terminal.
+function M.resume()
+  if busy then return notify("already running", vim.log.levels.WARN) end
+  if client then client:stop() end
+  client, resume = nil, true
+  notify("the next request goes on from the last session")
+end
+
 --- Bring the model runtime up via config.launch, e.g. `froe-llamacpp
 --- --background ...` for llama.cpp. Independent of the froe process/RPC handshake -
 --- this just gets the backend ready before :Froe tries to talk to it.
@@ -195,7 +358,6 @@ function M.launch()
     return notify("no launch command configured - set opts.launch in setup()", vim.log.levels.WARN)
   end
 
-  ui.open()
   ui.line("")
   ui.line("❯ " .. table.concat(M.config.launch, " "))
   ui.spinner_start()
@@ -266,6 +428,19 @@ function M.setup(opts)
     M.run(task, sel)
   end, { nargs = "*", range = true, desc = "Run a froe task on the selection" })
 
+  vim.api.nvim_create_user_command("FroeAsk", function(a)
+    M.ask(a.range > 0 and visual_selection() or nil)
+  end, { range = true, desc = "Ask froe about this place, or the selection" })
+  vim.api.nvim_create_user_command("FroeImprove", function()
+    local sel = visual_selection()
+    if not sel then return notify("select the sketch first") end
+    M.improve(sel)
+  end, { range = true, desc = "Turn the selected sketch into working code" })
+  vim.api.nvim_create_user_command("FroeDo", M.instruction, { desc = 'Carry out the "froe:" comment at the cursor' })
+  vim.api.nvim_create_user_command("FroeAnswer", M.answer, { desc = "Show the last answer again, or step into it" })
+  vim.api.nvim_create_user_command("FroeHistory", M.history, { desc = "Show an earlier answer of this session" })
+  vim.api.nvim_create_user_command("FroeResume", M.resume, { desc = "Go on from the project's last session" })
+
   vim.api.nvim_create_user_command("FroePaste", M.run_clipboard,
     { desc = "Run the task on the clipboard (safe for long or wrapped prompts)" })
 
@@ -282,17 +457,21 @@ function M.setup(opts)
   vim.api.nvim_create_user_command("FroeLaunch", M.launch, { desc = "Bring the model runtime up (config.launch)" })
   vim.api.nvim_create_user_command("FroeStop", M.stop, { desc = "Cancel the running task" })
   vim.api.nvim_create_user_command("FroeRestart", M.restart, { desc = "Restart the froe process" })
-  vim.api.nvim_create_user_command("FroeOpen", ui.open, { desc = "Open the froe output" })
+  vim.api.nvim_create_user_command("FroeOpen", ui.open, { desc = "Open the log of the session" })
   vim.api.nvim_create_user_command("FroeClose", ui.close, { desc = "Close the froe output" })
   vim.api.nvim_create_user_command("FroeClear", ui.clear, { desc = "Clear the froe output" })
 
   if M.config.keys then
-    vim.keymap.set("n", "<leader>dd", ":Froe ", { desc = "froe: task" })
-    vim.keymap.set("v", "<leader>dd", ":FroeVisual ", { desc = "froe: task on selection" })
+    vim.keymap.set("n", "<leader>dd", function() M.ask() end, { desc = "froe: ask about here" })
+    vim.keymap.set("v", "<leader>dd", ":FroeAsk<cr>", { desc = "froe: ask about the selection", silent = true })
+    vim.keymap.set("v", "<leader>di", ":FroeImprove<cr>", { desc = "froe: improve the sketch", silent = true })
+    vim.keymap.set("n", "<leader>dx", M.instruction, { desc = "froe: do the froe: comment" })
+    vim.keymap.set("n", "<leader>da", M.answer, { desc = "froe: answer again" })
+    vim.keymap.set("n", "<leader>dh", M.history, { desc = "froe: earlier answers" })
     vim.keymap.set("n", "<leader>dc", M.run_clipboard, { desc = "froe: task from clipboard" })
     vim.keymap.set("n", "<leader>dl", M.launch, { desc = "froe: launch model runtime" })
     vim.keymap.set("n", "<leader>ds", M.stop, { desc = "froe: stop" })
-    vim.keymap.set("n", "<leader>do", ui.open, { desc = "froe: open output" })
+    vim.keymap.set("n", "<leader>do", ui.toggle, { desc = "froe: session log" })
   end
 end
 

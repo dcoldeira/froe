@@ -74,6 +74,10 @@ type RunParams struct {
 	Selection string `json:"selection,omitempty"`
 	StartLine int    `json:"start_line,omitempty"`
 	EndLine   int    `json:"end_line,omitempty"`
+	// Cursor is the line the cursor is on, and Around the code there (lines
+	// StartLine to EndLine), when nothing is highlighted.
+	Cursor int    `json:"cursor,omitempty"`
+	Around string `json:"around,omitempty"`
 	// Mode is "ask", "accept-edits" or "yolo".
 	Mode string `json:"mode,omitempty"`
 	// Resume continues the project's most recent session.

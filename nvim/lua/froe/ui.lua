@@ -1,4 +1,6 @@
--- The output window. Rendering only.
+-- The log of the session: every task, tool call and answer. Rendering only.
+
+local popup = require("froe.popup")
 
 local M = {}
 
@@ -24,23 +26,33 @@ local function shown()
     and state.buf and vim.api.nvim_win_get_buf(state.win) == state.buf
 end
 
---- Open the output split, reusing it if already visible.
+--- Open the log over the code, or close it if it is open.
+function M.toggle()
+  if shown() then M.close() else M.open() end
+end
+
+--- Open the log as a floating window and step into it. q closes it.
 function M.open()
   local buf = ensure_buf()
   if shown() then
     return state.win
   end
-  local current = vim.api.nvim_get_current_win()
-  vim.cmd("botright vsplit")
-  state.win = vim.api.nvim_get_current_win()
-  vim.api.nvim_win_set_buf(state.win, buf)
+  local width, height = math.floor(vim.o.columns * 0.8), math.floor(vim.o.lines * 0.8)
+  state.win = vim.api.nvim_open_win(buf, true, {
+    relative = "editor", width = width, height = height, border = "rounded",
+    row = math.floor((vim.o.lines - height) / 2) - 1, col = math.floor((vim.o.columns - width) / 2),
+    title = " froe: this session ", footer = " q closes ", footer_pos = "right",
+  })
+  for _, key in ipairs({ "q", "<Esc>" }) do
+    vim.keymap.set("n", key, M.close, { buffer = buf, nowait = true })
+  end
+  vim.api.nvim_win_set_cursor(state.win, { vim.api.nvim_buf_line_count(buf), 0 })
   vim.wo[state.win].wrap = true
   vim.wo[state.win].number = false
   vim.wo[state.win].relativenumber = false
   vim.wo[state.win].signcolumn = "no"
   -- 'list' would draw the user's tab markers inside diffs and code.
   vim.wo[state.win].list = false
-  vim.api.nvim_set_current_win(current)
   return state.win
 end
 
@@ -147,6 +159,21 @@ local WORDS = {
 local SLOW_HINT_SECS = 20
 
 local spinner = { timer = nil, started = 0, word = nil, active = false }
+
+-- What the corner note says froe is doing; nil is just thinking.
+local doing = nil
+local run_started = nil
+
+--- Start or end the corner note that says froe is at work.
+function M.run_started() run_started, doing = vim.uv.now(), nil end
+function M.run_ended() run_started = nil; popup.note(nil) end
+
+function M.doing(what)
+  doing = what
+  if run_started then
+    popup.note(("froe: %s %.0fs"):format(what, (vim.uv.now() - run_started) / 1000))
+  end
+end
 local FRAMES = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" }
 
 --- Begin the thinking indicator. Safe to call repeatedly.
@@ -170,6 +197,10 @@ function M.spinner_start()
     end
     M._replace_last(("  %s %s… %.0fs%s"):format(
       FRAMES[(frame % #FRAMES) + 1], spinner.word, secs, hint))
+    if run_started then
+      popup.note(("%s froe: %s %.0fs"):format(FRAMES[(frame % #FRAMES) + 1],
+        doing or (secs > SLOW_HINT_SECS and "loading the model" or "thinking…"), (vim.uv.now() - run_started) / 1000))
+    end
   end))
 end
 
