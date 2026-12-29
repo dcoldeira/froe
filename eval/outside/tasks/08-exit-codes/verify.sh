@@ -1,1 +1,1 @@
-answer "NOT FOUND" 127; answer "CANNOT START" 126; answer FUNCTION DefaultExecHandler; answer FILE handler.go
+answer "NOT FOUND" 127; answer "NO PERMISSION" 127; answer "BROKEN BINARY" 126; answer FUNCTION runScriptENOEXEC

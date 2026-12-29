@@ -1,6 +1,12 @@
-I need to understand how this shell interpreter runs programs. By default, what exit status does a script see when the program does not exist, and what when the file is found but cannot be started, for example because it is not executable for the system? Which function decides this? Do not change any file. End your answer with exactly these lines, filled in:
+I need to understand how this shell interpreter runs programs. By default, what exit status does a script see in each of these cases?
+
+1. The program does not exist.
+2. The file exists, but nobody has permission to execute it.
+3. The file is executable, but it is a broken binary (its first line contains null bytes) that the kernel refuses to run.
+
+Which function returns the status in case 3? Do not change any file. End your answer with exactly these lines, filled in:
 
 NOT FOUND: <number>
-CANNOT START: <number>
-FUNCTION: <name of the function>
-FILE: <path of the file it is in>
+NO PERMISSION: <number>
+BROKEN BINARY: <number>
+FUNCTION: <name of the function for case 3>

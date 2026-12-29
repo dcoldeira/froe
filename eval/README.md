@@ -110,6 +110,52 @@ a file while answering one is a fail.
 | 09-recursive-lock | cachetools | explain |
 | 10-ambiguous-date | dateutil | explain |
 
+### froe and OpenCode, same model (2026-12-29)
+
+Qwen4-35B-A3B on llama.cpp, 32K window, server effort `low`, on the 8 GB laptop
+used everywhere here. froe `79869ce` on its defaults, OpenCode 2.4.1 with the
+author's config for this model (`output` 4096, compaction buffer 2000). Three
+runs per task, stopped at 10 minutes. Nine tasks: 08 is left out, see below.
+
+| | froe | OpenCode |
+|---|---|---|
+| Solved | **21/27** | 17/27 |
+| Solved within 5 minutes | **21/27** | 10/27 |
+| Bugs fixed (01-06) | **12/18** | 8/18 |
+| Questions answered (07, 09, 10) | 9/9 | 9/9 |
+| Median time of a solved run | **66 s** | 192 s |
+| Stopped at 10 minutes | 0 | 10 |
+| Lines changed per fix, tests left out | 3.7 | 3.9 |
+
+| Task | froe | OpenCode |
+|---|---|---|
+| 01-yearday | 3/3 | 0/3 |
+| 02-lowercase-as | 3/3 | 3/3 |
+| 03-lowercase-pm | 3/3 | 2/3 |
+| 04-count-flag | 3/3 | 3/3 |
+| 05-inner-version | 0/3 | 0/3 |
+| 06-env-each-panic | 0/3 | 0/3 |
+| 07-empty-source | 3/3 | 3/3 |
+| 09-recursive-lock | 3/3 | 3/3 |
+| 10-ambiguous-date | 3/3 | 3/3 |
+
+The speed is the solid result. Four more tasks solved out of 27 is a small lead,
+and most of it is one bug. Things that favour froe here:
+
+- froe caps each stretch of thinking at 512 tokens and OpenCode does not, which
+  is much of the time difference. OpenCode could probably be configured to.
+- OpenCode ran with a config tuned by froe's author, not by someone who knows it
+  well. On 08 it stopped three times with "Compaction summary reached the output
+  token limit".
+- froe's author wrote the tasks, though froe had not been run on them before.
+
+**Mistakes in the setup, found by reading the transcripts.** A first round was
+thrown away: another package had pulled in an already fixed `dateutil`, and both
+agents tested that one. And 08 asked for one exit status where the code has two,
+depending on why a file cannot start; the answer had been read from the code and
+not run. froe had 2/3 on it and OpenCode 0/3. The question has been rewritten,
+its answers checked by running them, and nobody has been scored on the new one.
+
 ## Failure modes
 
 A failing run is classified so a change that turns one failure into another

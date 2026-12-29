@@ -13,7 +13,8 @@ set -u
 AGENTS="${AGENTS:-froe opencode}"
 REPEATS="${REPEATS:-3}"
 ONLY="${ONLY:-}"
-TIMEOUT="${TIMEOUT:-300}"
+TIMEOUT="${TIMEOUT:-600}"                    # stop a run here
+BAR="${BAR:-300}"                            # and count how many passed within this
 FROE="$(command -v "${FROE:-froe}")"; [ -x "$FROE" ] || { echo "no froe to run"; exit 1; }
 OPENCODE="$(readlink -f "$(command -v opencode || echo /none)")"
 EFFORT="${EFFORT:-}"                       # froe only; empty is froe's default
@@ -52,6 +53,10 @@ PY
 python3 "$WORK/pipe.py" "$WORK/model.sock" "$PORT" & pipe=$!
 trap 'kill $pipe 2>/dev/null' EXIT
 
+# PYTHONPATH makes the project win over an installed copy: freezegun brings its
+# own, fixed dateutil, and on 2026-12-29 both agents tested that instead and
+# found no bug.
+#
 # offline DIR HOME CMD... runs CMD in DIR with no network but the model.
 offline() {
   local dir=$1 home=$2; shift 2
@@ -60,7 +65,7 @@ offline() {
     --ro-bind "$WORK/pipe.py" /tmp/pipe.py --bind "$WORK/model.sock" /tmp/model.sock --ro-bind "$FROE" /tmp/froe \
     --bind "$home" /tmp/home --bind "$dir" /tmp/project --chdir /tmp/project --clearenv \
     --setenv HOME /tmp/home --setenv PATH "$cache/venv/bin:$PATH" --setenv LANG C.UTF-8 --setenv TERM dumb \
-    --setenv FROE_CONFIG_DIR /tmp/home/froe --setenv PYTHONDONTWRITEBYTECODE 1 \
+    --setenv FROE_CONFIG_DIR /tmp/home/froe --setenv PYTHONDONTWRITEBYTECODE 1 --setenv PYTHONPATH /tmp/project/src:/tmp/project \
     --setenv GOMODCACHE "$(go env GOMODCACHE)" --setenv GOCACHE "$gocache" --setenv GOPROXY off --setenv GOFLAGS -mod=mod \
     bash -c 'python3 /tmp/pipe.py '"$PORT"' /tmp/model.sock & sleep 0.3; "$@"' _ "$@"
 }
@@ -101,6 +106,6 @@ for run in $(seq "$REPEATS"); do for task in "$here"/tasks/*/; do
 done; done
 
 echo
-awk -F'\t' 'NR>1 {n[$1]++; p[$1]+=($3=="PASS"); s[$1]+=$4; if ($3=="PASS" && $5>0) {l[$1]+=$5; f[$1]++}}
-  END {for (a in n) printf "%-10s %d/%d passed, %d s a run on average, %.1f lines changed per passing fix\n", a, p[a], n[a], s[a]/n[a], (f[a] ? l[a]/f[a] : 0)}' "$results"
+awk -v bar="$BAR" -F'\t' 'NR>1 {n[$1]++; p[$1]+=($3=="PASS"); q[$1]+=($3=="PASS" && $4<=bar); s[$1]+=$4; if ($3=="PASS" && $5>0) {l[$1]+=$5; f[$1]++}}
+  END {for (a in n) printf "%-10s %d/%d passed, %d of them within %d s, %d s a run on average, %.1f lines changed per passing fix\n", a, p[a], n[a], q[a], bar, s[a]/n[a], (f[a] ? l[a]/f[a] : 0)}' "$results"
 echo "artefacts: $WORK"
