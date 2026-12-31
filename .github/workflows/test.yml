@@ -21,7 +21,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+    name: ${{ matrix.os == 'windows-latest' && 'Windows (not supported yet, may fail)' || 'Linux' }}
     runs-on: ${{ matrix.os }}
+    # Remove this line once Windows passes, so that it stays that way.
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     timeout-minutes: 15
     defaults:
       run:
@@ -41,6 +44,7 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
       - name: The binary starts
+        if: ${{ !cancelled() }}
         run: |
           go build -o froe-ci.exe ./cmd/froe
           ./froe-ci.exe version

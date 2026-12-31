@@ -195,7 +195,23 @@ To do:
 | Denylist (`internal/tools/bash.go`) | Written for Unix commands (`rm -rf`, `dd`, `sudo`). The Windows equivalents (`del /s`, `rd /s`, `format`, `runas`) are not refused, and under `-yolo` the denylist is the last line of defence. |
 | `rg` and `git` | Required, and available for Windows. No code change, but `docs/SETUP.md` needs the steps. |
 
+**First run of the unit tests on Windows, 2026-12-31** (`.github/workflows/test.yml`, on every
+push): 26 tests fail, the rest pass, among them the ones that run commands in Git
+Bash, the RPC server and the session store. By cause:
+
+| Cause | Tests | Kind |
+|---|---|---|
+| Paths come out as `src\a.go`. froe, its prompts and its glob patterns use `/`, so answers and evidence do not match | 7 or more | froe: print and compare with `/` |
+| A file named by its full path (`C:\…`) is not recognised, so it cannot be read outside the project | 2 | froe |
+| A runtime's `start` command does not bring it up | 3 | to look into: froe or the tests' stand-in |
+| `froe-llamacpp` and `froe-colibri` find no `curl` in the tests' short `PATH` | 8 | scripts; they need a Windows version anyway |
+| `pdftotext` is not on the test machine | 3 | tests: install it or skip |
+| Reports are not limited to the user by file mode, which Windows does not have | 1 | the user's profile folder protects them; say so in the test |
+| `/etc/passwd` is taken as a path inside the project, not refused | 1 | no way out of the project; the test needs a Windows path |
+| A start command is filled in with mixed slashes | 1 | tests |
+
 To do:
+- The table above, paths first. Then take `continue-on-error` out of the workflow.
 - Read memory through the Windows API when `/proc/meminfo` is missing.
 - Pick the shell at startup: bash if it is on `PATH`, otherwise PowerShell,
   with a denylist for whichever shell is actually in use.
