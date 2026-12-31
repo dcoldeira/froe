@@ -1,0 +1,47 @@
+# The unit tests on Linux, where froe is used, and on Windows, where it is not
+# supported yet: see "Native Windows support" in docs/ROADMAP.md. No model runs
+# here, so a pass says nothing about how well froe works, only that its own code does.
+name: tests
+
+on:
+  push:
+    branches: [main, "ci-**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Actions are pinned to a commit: a tag can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install ripgrep
+        run: |
+          if command -v rg; then exit 0; fi
+          if [ "$RUNNER_OS" = Windows ]; then choco install ripgrep -y --no-progress; else sudo apt-get install -y ripgrep; fi
+      - run: go vet ./...
+      - run: go test ./...
+      - name: The binary starts
+        run: |
+          go build -o froe-ci.exe ./cmd/froe
+          ./froe-ci.exe version
+          ./froe-ci.exe doctor
