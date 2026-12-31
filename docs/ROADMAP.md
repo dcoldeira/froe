@@ -196,12 +196,12 @@ To do:
 | `rg` and `git` | Required, and available for Windows. No code change, but `docs/SETUP.md` needs the steps. |
 
 **First run of the unit tests on Windows, 2026-12-31** (`.github/workflows/test.yml`, on every
-push): 26 tests fail, the rest pass, among them the ones that run commands in Git
+push): 27 tests fail, the rest pass, among them the ones that run commands in Git
 Bash, the RPC server and the session store. By cause:
 
 | Cause | Tests | Kind |
 |---|---|---|
-| Paths come out as `src\a.go`. froe, its prompts and its glob patterns use `/`, so answers and evidence do not match | 7 or more | froe: print and compare with `/` |
+| Paths come out as `src\a.go`. froe, its prompts and its glob patterns use `/`, so answers and evidence do not match. `grep` also miscounts the files it found, probably from the `:` in `C:\` | 8 | froe: print and compare with `/` |
 | A file named by its full path (`C:\…`) is not recognised, so it cannot be read outside the project | 2 | froe |
 | A runtime's `start` command does not bring it up | 3 | to look into: froe or the tests' stand-in |
 | `froe-llamacpp` and `froe-colibri` find no `curl` in the tests' short `PATH` | 8 | scripts; they need a Windows version anyway |
