@@ -134,12 +134,18 @@ froe map                      # the project map the model is given
 froe memory                   # durable facts about this project
 froe sessions                 # list or replay past conversations
 froe reports                  # runs froe gave up on, and what happened in them
+froe fix <report>             # experimental, for work on froe itself: propose a change after such a run
 ```
 
 When froe stops a run because it repeats itself or is out of turns, it saves a
 report: the task, why it stopped, and each step. Reports are plain Markdown files
 in `~/.local/share/froe/reports`. They quote your code, only your user can read
 them, and froe never sends them anywhere.
+
+`froe fix <report>`, run in a checkout of froe's own source, lets froe look for
+its own part in that run and propose a change on a new branch. It asks before every
+edit and command, runs the tests, and commits nothing. It is experimental: its
+proposals have not been good enough to keep so far ([roadmap](docs/ROADMAP.md)).
 
 ## Plain code checks the model
 

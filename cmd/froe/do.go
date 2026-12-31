@@ -96,26 +96,6 @@ func runDo(ctx context.Context, args []string) error {
 		absRoot = *root
 	}
 
-	cat, err := registry.Load(config.Dir())
-	if err != nil {
-		return err
-	}
-	choice, err := resolve.Pick(ctx, cat, *model)
-	if err != nil {
-		return err
-	}
-	if *effort != "" {
-		m, ok := choice.Model.WithEffort(*effort)
-		if !ok {
-			return fmt.Errorf("%s has no effort %q (it has: %s)", m.ID, *effort, strings.Join(m.EffortNames(), ", "))
-		}
-		choice.Model = m
-	}
-	p, err := provider.New(choice.Runtime, choice.Model)
-	if err != nil {
-		return err
-	}
-
 	mode := perms.ModeAsk
 	switch {
 	case *yolo:
@@ -123,10 +103,60 @@ func runDo(ctx context.Context, args []string) error {
 	case *accept:
 		mode = perms.ModeAcceptEdits
 	}
-
 	sys := defaultSystem
 	if *system != "" {
 		sys = *system
+	}
+	images, err := loadAttachedImages(task)
+	if err != nil {
+		return err
+	}
+	return doTask(ctx, doOptions{
+		Task: task, Root: absRoot, Model: *model, Effort: *effort, MaxTurns: *maxTurns, Reasoning: *reasoning,
+		System: sys, NoContext: *noContext, Resume: *resume, Gate: perms.NewGate(mode),
+		Named: tools.NamedFiles(task), Images: images,
+	})
+}
+
+// doOptions is one task for the full agent loop.
+type doOptions struct {
+	Task      string
+	Root      string // nothing outside it is reachable, except Named
+	Model     string
+	Effort    string
+	MaxTurns  int
+	Reasoning bool
+	System    string
+	NoContext bool
+	// Extra goes to the model with the project context: material the task is
+	// about, which is not itself the task.
+	Extra  string
+	Resume bool
+	Gate   perms.Asker
+	Named  []string // files outside Root the user named; readable
+	Images []provider.ImageContent
+}
+
+// doTask runs one task to its end, drawing it on the terminal and storing it.
+func doTask(ctx context.Context, o doOptions) error {
+	cat, err := registry.Load(config.Dir())
+	if err != nil {
+		return err
+	}
+	choice, err := resolve.Pick(ctx, cat, o.Model)
+	if err != nil {
+		return err
+	}
+	if o.Effort != "" {
+		m, ok := choice.Model.WithEffort(o.Effort)
+		if !ok {
+			return fmt.Errorf("%s has no effort %q (it has: %s)", m.ID, o.Effort, strings.Join(m.EffortNames(), ", "))
+		}
+		choice.Model = m
+	}
+	p, err := provider.New(choice.Runtime, choice.Model)
+	if err != nil {
+		return err
 	}
 
 	st := newStyle(os.Stderr)
@@ -136,22 +166,25 @@ func runDo(ctx context.Context, args []string) error {
 		defer store.Close()
 	}
 
-	projectRoot := repo.FindRoot(absRoot)
-	sess, history, err := startSession(store, projectRoot, resumeArg(*resume), choice.Model.ID, task, st)
+	projectRoot := repo.FindRoot(o.Root)
+	sess, history, err := startSession(store, projectRoot, resumeArg(o.Resume), choice.Model.ID, o.Task, st)
 	if err != nil {
 		return err
 	}
 
 	var projectCtx string
-	if !*noContext {
-		projectCtx = buildContextWithRuntime(ctx, absRoot, task, choice.Model, choice.Runtime, st, false)
+	if !o.NoContext {
+		projectCtx = buildContextWithRuntime(ctx, o.Root, o.Task, choice.Model, choice.Runtime, st, false)
 	}
 	if store != nil {
 		projectCtx = withMemories(projectCtx, store, projectRoot)
 	}
+	if o.Extra != "" {
+		projectCtx = strings.TrimSpace(projectCtx + "\n\n" + o.Extra)
+	}
 
 	reg := tools.NewRegistry()
-	env := tools.Env{Root: absRoot, Project: projectRoot, Named: tools.NamedFiles(task)}
+	env := tools.Env{Root: o.Root, Project: projectRoot, Named: o.Named}
 	if store != nil {
 		env.Memory = store
 	}
@@ -160,17 +193,17 @@ func runDo(ctx context.Context, args []string) error {
 		Provider:            p,
 		Model:               choice.Model,
 		Tools:               reg,
-		Gate:                perms.NewGate(mode),
+		Gate:                o.Gate,
 		Env:                 env,
 		History:             history,
 		MaxToolResultTokens: window / 4,
 		ContextWindow:       window,
 		PrefixReuse:         choice.Runtime.PrefixReuse,
-		MaxTurns:            *maxTurns,
-		System:              sys,
+		MaxTurns:            o.MaxTurns,
+		System:              o.System,
 		Context:             projectCtx,
 		ApplyEdits:          true,
-		WantsEdit:           resolve.AsksForChange(task),
+		WantsEdit:           resolve.AsksForChange(o.Task),
 	}
 
 	strategy := choice.Model.ToolStrategy
@@ -181,15 +214,10 @@ func runDo(ctx context.Context, args []string) error {
 		st.dim("→"), st.bold(choice.Model.ID), st.dim(choice.Runtime.Name),
 		st.dim(fmt.Sprintf("(%s tools, %d available)", strategy, len(reg.Names()))))
 
-	images, err := loadAttachedImages(task)
-	if err != nil {
-		return err
-	}
-
 	var metrics *agent.Metrics
-	runErr := renderAgentCollect(ctx, a.Run(ctx, task, images...), st, *reasoning, &metrics)
+	runErr := renderAgentCollect(ctx, a.Run(ctx, o.Task, o.Images...), st, o.Reasoning, &metrics)
 	saveRun(store, sess, a, metrics, choice.Model.ID)
-	if path := saveReport(runErr, task, projectRoot, sess, a, metrics); path != "" {
+	if path := saveReport(runErr, o.Task, projectRoot, sess, a, metrics); path != "" {
 		fmt.Fprintln(os.Stderr, st.dim("  report: "+prettyDir(path)))
 	}
 	return runErr

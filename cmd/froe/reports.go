@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -61,24 +62,23 @@ func runReports(args []string) error {
 		return err
 	}
 
+	if *show != "" {
+		e, err := findReport(*show)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(e.Path)
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(data)
+		return err
+	}
+
 	list, err := report.List(report.Dir())
 	if err != nil {
 		return err
 	}
-	if *show != "" {
-		for _, e := range list {
-			if *show == "last" || *show == e.Name {
-				data, err := os.ReadFile(e.Path)
-				if err != nil {
-					return err
-				}
-				_, err = os.Stdout.Write(data)
-				return err
-			}
-		}
-		return fmt.Errorf("no report %q (see `froe reports`)", *show)
-	}
-
 	st := newStyle(os.Stdout)
 	if len(list) == 0 {
 		fmt.Fprintln(os.Stderr, st.dim("  no reports: froe has not given up on a run yet"))
@@ -92,4 +92,29 @@ func runReports(args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "\n%s\n", st.dim("  read one with: froe reports -show <name>   (or -show last)\n  they are plain files in "+prettyDir(report.Dir())))
 	return nil
+}
+
+// findReport takes what a user would type: a name from the list, "last", or
+// the path of a report file.
+func findReport(name string) (report.Entry, error) {
+	list, err := report.List(report.Dir())
+	if err != nil {
+		return report.Entry{}, err
+	}
+	for _, e := range list {
+		if name == "last" || name == e.Name {
+			return e, nil
+		}
+	}
+	if strings.HasSuffix(name, ".md") {
+		path, err := filepath.EvalSymlinks(name)
+		if err == nil {
+			path, err = filepath.Abs(path)
+		}
+		if err != nil {
+			return report.Entry{}, err
+		}
+		return report.Entry{Path: path, Name: strings.TrimSuffix(filepath.Base(path), ".md")}, nil
+	}
+	return report.Entry{}, fmt.Errorf("no report %q (see `froe reports`)", name)
 }

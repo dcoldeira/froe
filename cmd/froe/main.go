@@ -42,6 +42,7 @@ usage:
   froe map [flags]            print the project map the agent sees
   froe sessions [flags]       list or replay past conversations
   froe reports [flags]        runs froe gave up on, saved to read later
+  froe fix [flags] <report>   (experimental) change froe's own source after a run it gave up on
   froe memory [flags]         durable facts about this project
   froe commit [flags]         write a commit message from the staged diff
   froe doctor [--all|--json]  report what this machine can actually run
@@ -90,6 +91,8 @@ func run(args []string) error {
 		return runSessions(ctx, args[1:])
 	case "reports":
 		return runReports(args[1:])
+	case "fix":
+		return runFix(ctx, args[1:])
 	case "memory":
 		return runMemory(ctx, args[1:])
 	case "do":

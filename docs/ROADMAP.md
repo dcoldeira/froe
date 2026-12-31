@@ -4,6 +4,21 @@ Open work, newest findings first. Every item comes from something observed or
 measured, and says where. The phase-by-phase history that led here is being
 rewritten against fresh measurements and will be added back when it is.
 
+## `froe fix`: the proposals are not good enough yet
+
+Tried 2026-12-31 on the report of a run stopped for re-reading, whose fix was
+known. Neither run that got as far as an edit proposed it: one loosened the loop
+limit, and froe's tests failed on it; the other changed something the report does
+not show to be at fault, and its comment claimed a measurement nobody had made.
+
+To do:
+- The model keeps editing through `python3` and `cat` in bash although it is told
+  to use `edit_file`, so the user approves a script and not a diff. Telling it is
+  not enough. A refusal should be able to carry a reason.
+- In `froe do` and `froe fix` the approval question can be printed before the
+  line that names the tool call.
+- Try it with more effort, and on more reports, before calling it useful.
+
 ## Qwen4-35B-A3B as the default model
 
 **Decided 2026-12-23.** 30/30 on the eval in 12m06s, against 24/30 in 15m13s for

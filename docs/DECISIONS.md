@@ -177,3 +177,19 @@ failed and a run the user cancelled are not reported, and neither is
 project's code, so they are readable by the user only and nothing sends them.
 
 *Enforced in:* `internal/report/report.go`; `cmd/froe/reports.go` (`saveReport`); `internal/agent/agent.go` (`GaveUp`).
+
+## D16. froe may propose changes to itself, never make them alone
+
+`froe fix <report>` starts from a run froe gave up on and works in froe's own
+source. It has no flag to skip approval, and an "always" answer counts once: the
+point of froe is a developer who has read the change, and that holds most for
+froe itself. It needs a clean tree, works on its own branch, runs `go vet` and
+`go test` itself at the end instead of taking the model's word, and commits nothing.
+A run that changes nothing leaves no branch.
+
+The report is given as context, not as the task. A report is full of numbered
+steps and quoted text from another project, which the loop would otherwise read as
+instructions. The project map and the README are left out to save the window; a
+short guide to the source takes their place (`fixGuide`).
+
+*Enforced in:* `cmd/froe/fix.go`; `internal/report/brief.go`.
