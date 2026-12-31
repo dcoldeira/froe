@@ -141,13 +141,13 @@ func fixReport(path, text string) string {
 // changing froe, and the user reads each change.
 type askEveryTime struct{ *perms.Gate }
 
-func (g askEveryTime) Ask(req perms.Request) perms.Decision {
+func (g askEveryTime) Ask(req perms.Request) perms.Answer {
 	// A new gate each time holds no standing answers.
-	d := (&perms.Gate{Mode: perms.ModeAsk, In: g.In, Out: g.Out}).Ask(req)
-	if d == perms.AlwaysAllow {
-		return perms.Allow
+	a := (&perms.Gate{Mode: perms.ModeAsk, In: g.In, Out: g.Out}).Ask(req)
+	if a.Decision == perms.AlwaysAllow {
+		a.Decision = perms.Allow
 	}
-	return d
+	return a
 }
 
 // isFroeSource refuses any project but froe: the report is about froe, and the

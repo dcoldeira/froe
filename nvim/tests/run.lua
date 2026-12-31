@@ -80,6 +80,18 @@ wait(popup.answer_shown, "the declined instruction's answer")
 eq(lines(), { "# froe: write c.py" }, "a declined instruction stays")
 popup.close_answer()
 
+-- Declined with a reason. The first try is left empty, which asks again.
+open("w.py", { "# froe: write w.py" })
+key = "w"
+local typed, input = { "", " use b.py " }, vim.fn.input
+vim.fn.input = function() return table.remove(typed, 1) end
+froe.instruction()
+wait(popup.answer_shown, "the answer after a reason")
+vim.fn.input = input
+eq(#typed, 0, "an empty reason goes back to the question")
+eq(lines(), { "# froe: write w.py" }, "declined with a reason, nothing changed")
+popup.close_answer()
+
 -- Typed in while froe worked: neither version is thrown away.
 open("e.py", { "# froe: write e.py" })
 key = "y"
@@ -112,6 +124,7 @@ popup.note(nil)
 ui.toggle(); eq(floats(), 1, "the log opens")
 check(table.concat(lines(), "\n"):find("write b.py", 1, true), "the log has the instruction")
 check(table.concat(lines(), "\n"):find("report: ~/reports/one.md", 1, true), "the log names the report of a failed run")
+check(table.concat(lines(), "\n"):find("declined: use b.py", 1, true), "the log has the reason for a no")
 ui.toggle(); eq(floats(), 0, "the log closes")
 
 io.stdout:write(("%d checks, %d failed\n"):format(checks, failed))

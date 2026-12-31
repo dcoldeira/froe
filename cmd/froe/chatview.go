@@ -139,7 +139,7 @@ func (v *chatView) run(ctx context.Context, events <-chan agent.Event, footer st
 			if !v.asked && v.tool != "" {
 				v.call(v.tool, v.args)
 			}
-			v.line("    " + v.st.yellow("declined"))
+			v.line("    " + v.st.yellow(declined(ev.Text)))
 			v.tool = ""
 
 		case agent.KindError, agent.KindDone:
@@ -257,21 +257,9 @@ func (v *chatView) footer(who string, m agent.Metrics) string {
 
 // ask shows what is waiting for approval in full, then reads the answer. It is
 // perms.Gate's Prompt.
-func (v *chatView) ask(req perms.Request) perms.Decision {
-	// The gate asks from the agent's goroutine. Wait for the events before the
-	// question to be drawn, so the answer's last words do not land under it.
-	for i := 0; i < 50; i++ {
-		v.mu.Lock()
-		if v.tool == req.Tool && !v.asked {
-			break
-		}
-		v.mu.Unlock()
-		if i == 49 {
-			v.mu.Lock()
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+func (v *chatView) ask(req perms.Request) perms.Answer {
+	// Everything before the question has been drawn: agent.Run sees to it.
+	v.mu.Lock()
 	v.asked = true
 	v.space()
 	icon, title := "→", req.Summary
@@ -297,13 +285,13 @@ func (v *chatView) ask(req perms.Request) perms.Decision {
 	}
 	v.mu.Unlock()
 
-	d := v.scr.ask(req)
-	if d == perms.AlwaysAllow {
+	a := v.scr.ask()
+	if a.Decision == perms.AlwaysAllow {
 		v.mu.Lock()
 		v.line("    " + v.st.dim("always allowed from now on"))
 		v.mu.Unlock()
 	}
-	return d
+	return a
 }
 
 // toolTitle says what a call does in a few words, instead of its raw JSON.

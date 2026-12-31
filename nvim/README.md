@@ -127,7 +127,8 @@ Default keymaps (disable with `keys = false`):
 ## Approvals
 
 Before froe edits a file or runs a command, a pop-up shows the change or the
-command: `y` allows it, `n` or Esc declines, `a` allows that tool from now on.
+command: `y` allows it, `n` or Esc declines, `w` declines and
+lets you say what froe should do instead, `a` allows that tool from now on.
 Enter is not an answer. The Go side genuinely blocks on it.
 
 `mode = "accept-edits"` auto-approves file edits but still asks before shell

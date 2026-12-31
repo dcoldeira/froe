@@ -65,7 +65,9 @@ type screen struct {
 	running bool
 	started time.Time
 	cancel  context.CancelFunc
-	asking  chan perms.Decision
+	asking  chan perms.Answer
+	whyNot  bool   // the box takes the reason for a no; the question waits
+	aside   editor // what was being typed when the reason took the box
 	spin    int
 
 	queue  []string
@@ -200,12 +202,12 @@ func (s *screen) diffLine(tool, line string) string {
 
 // ask reads the answer to an approval request from a key typed into the
 // screen. chatView has already shown what is being asked.
-func (s *screen) ask(req perms.Request) perms.Decision {
-	ch := make(chan perms.Decision, 1)
+func (s *screen) ask() perms.Answer {
+	ch := make(chan perms.Answer, 1)
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
-		return perms.Deny
+		return perms.Answer{Decision: perms.Deny}
 	}
 	s.asking = ch
 	s.redraw("")
@@ -322,8 +324,7 @@ func (s *screen) leave(why error) {
 	}
 	s.closed, s.why = true, why
 	if s.asking != nil {
-		s.asking <- perms.Deny
-		s.asking = nil
+		s.answer(perms.Answer{Decision: perms.Deny})
 	}
 	if s.cancel != nil {
 		s.cancel()
@@ -339,10 +340,23 @@ func (s *screen) handle(k key) {
 		}
 		return
 	}
-	if s.asking != nil {
-		if d, ok := answerKey(k); ok {
-			s.asking <- d
-			s.asking = nil
+	if s.asking != nil && !s.whyNot {
+		if k.kind == kRune && (k.r == 'w' || k.r == 'W') {
+			s.whyNot, s.aside, s.ed = true, s.ed, editor{}
+		} else if d, ok := answerKey(k); ok {
+			s.answer(perms.Answer{Decision: d})
+		}
+		return
+	}
+	if s.whyNot {
+		// Leaving it empty goes back to the question: nothing is refused by
+		// accident, and nothing is allowed.
+		if k.kind == kInterrupt || k.kind == kEOF || (k.kind == kEnter && strings.TrimSpace(string(s.ed.buf)) == "") {
+			s.whyNot, s.ed = false, s.aside
+			return
+		}
+		if submit, _ := s.ed.apply(k); submit {
+			s.answer(perms.Answer{Decision: perms.Deny, Why: s.ed.take()})
 		}
 		return
 	}
@@ -371,6 +385,15 @@ func (s *screen) handle(k key) {
 	if submit {
 		s.queue = append(s.queue, s.ed.take())
 		s.signal()
+	}
+}
+
+// answer settles the question and gives the box back to what was in it.
+func (s *screen) answer(a perms.Answer) {
+	s.asking <- a
+	s.asking = nil
+	if s.whyNot {
+		s.whyNot, s.ed = false, s.aside
 	}
 }
 
@@ -597,7 +620,7 @@ func (s *screen) redraw(out string) {
 	if s.cursor.col > 0 {
 		fmt.Fprintf(&b, "\x1b[%dC", s.cursor.col)
 	}
-	if s.asking == nil {
+	if s.asking == nil || s.whyNot {
 		b.WriteString("\x1b[?25h")
 	}
 	fmt.Fprint(s.tty, b.String())
@@ -608,8 +631,10 @@ func (s *screen) redraw(out string) {
 // print another copy instead of replacing the last one.
 func (s *screen) statusLine(w int) string {
 	switch {
+	case s.whyNot:
+		return s.st.yellow(fitWidth("  no, because…", w-1))
 	case s.asking != nil:
-		return s.st.yellow(fitWidth("  allow? [y]es / [n]o / [a]lways this tool", w-1))
+		return s.st.yellow(fitWidth("  allow? [y]es / [n]o / [w]hy not / [a]lways this tool", w-1))
 	case s.running:
 		what := s.activity
 		if what == "" {
@@ -645,7 +670,7 @@ func (s *screen) box(w, room int) ([]string, cell) {
 	}
 
 	colour := s.st.blue
-	if s.asking != nil {
+	if s.asking != nil && !s.whyNot {
 		colour = s.st.dim
 	}
 	bar := colour("┃")
@@ -657,7 +682,11 @@ func (s *screen) box(w, room int) ([]string, cell) {
 	for i := first; i < last; i++ {
 		text := string(s.ed.buf[rows[i].start:rows[i].end])
 		if len(s.ed.buf) == 0 {
-			text = s.st.dim(fitWidth("Ask anything…", max(1, w-3)))
+			placeholder := "Ask anything…"
+			if s.whyNot {
+				placeholder = "What should froe do instead?"
+			}
+			text = s.st.dim(fitWidth(placeholder, max(1, w-3)))
 		}
 		lines = append(lines, fitWidth(bar+" "+text, w))
 	}
@@ -678,6 +707,8 @@ func (s *screen) box(w, room int) ([]string, cell) {
 func (s *screen) hint(w int) string {
 	keys := "enter send · shift+enter newline · ctrl+d exit"
 	switch {
+	case s.whyNot:
+		keys = "enter tells froe · empty goes back to the question"
 	case s.ed.armed:
 		return s.st.yellow(fitWidth("  press ctrl+c again to exit", w-1))
 	case s.running:

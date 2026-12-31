@@ -102,7 +102,7 @@ local function on_event(p)
       edited = true
     end
   elseif p.kind == "denied" then
-    ui.line("    declined")
+    ui.line("    declined" .. ((p.text or "") ~= "" and ": " .. p.text or ""))
   elseif p.kind == "error" then
     ui.spinner_stop()
     ui.line("  error: " .. (p.text or ""))

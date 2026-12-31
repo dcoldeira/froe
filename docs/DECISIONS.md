@@ -193,3 +193,17 @@ instructions. The project map and the README are left out to save the window; a
 short guide to the source takes their place (`fixGuide`).
 
 *Enforced in:* `cmd/froe/fix.go`; `internal/report/brief.go`.
+
+## D17. A no can say why
+
+A bare refusal leaves the model guessing, and the user typing a new prompt. At any
+approval question the user can say what froe should do instead, and the words go to
+the model as the result of that call: typed straight at the question in `froe do`
+and `froe fix`, after `w` in chat and Neovim. Only y, yes, a and always allow
+anything; any other words are a no. In chat and Neovim an empty reason goes back to
+the question.
+
+The question never comes before the line naming its call: the event stream has no
+buffer, so the call has been drawn by the time the question is asked.
+
+*Enforced in:* `internal/perms/perms.go` (`parseAnswer`); `internal/agent/agent.go` (`Run`, `runTool`); `cmd/froe/screen.go`; `nvim/lua/froe/popup.lua`.

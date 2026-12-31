@@ -64,8 +64,9 @@ func TestLiveAreaLinesFitNarrowWindows(t *testing.T) {
 		armed := &screen{fd: -1, st: style{on: true}}
 		armed.ed.armed = true
 		running := &screen{fd: -1, st: style{on: true}, running: true, started: time.Now()}
-		asking := &screen{fd: -1, st: style{on: true}, asking: make(chan perms.Decision)}
-		for name, s := range map[string]*screen{"idle": idle, "armed": armed, "running": running, "asking": asking} {
+		asking := &screen{fd: -1, st: style{on: true}, asking: make(chan perms.Answer)}
+		whyNot := &screen{fd: -1, st: style{on: true}, asking: make(chan perms.Answer), whyNot: true}
+		for name, s := range map[string]*screen{"idle": idle, "armed": armed, "running": running, "asking": asking, "why not": whyNot} {
 			s.label, s.dir = "auto · qwen4-35b-a3b", "~/development/qrl"
 			lines, _ := s.box(w, 20)
 			for _, l := range append(lines, s.statusLine(w)) {
@@ -90,5 +91,32 @@ func TestBoxFitsShortWindows(t *testing.T) {
 		if cur.row >= len(lines) || !strings.Contains(lines[cur.row], "seven") {
 			t.Errorf("room %d: cursor row %d is not the line being typed: %q", room, cur.row, lines)
 		}
+	}
+}
+
+func TestSayingWhyNot(t *testing.T) {
+	typed := func(s *screen, text string) {
+		for _, r := range text {
+			s.handle(key{kind: kRune, r: r})
+		}
+	}
+	ch := make(chan perms.Answer, 1)
+	s := &screen{fd: -1, asking: ch}
+	s.ed.insert([]rune("my next prompt"))
+
+	// w, then nothing: back at the question, nothing decided.
+	typed(s, "w")
+	s.handle(key{kind: kEnter})
+	if s.asking == nil || s.whyNot || len(ch) != 0 {
+		t.Fatal("an empty reason settled the question")
+	}
+	// Letters that answer the question are only letters in a reason.
+	typed(s, "wany other way")
+	s.handle(key{kind: kEnter})
+	if got := <-ch; got.Decision != perms.Deny || got.Why != "any other way" {
+		t.Errorf("got %+v", got)
+	}
+	if string(s.ed.buf) != "my next prompt" || len(s.queue) != 0 || s.whyNot {
+		t.Errorf("the prompt being typed is now %q, queue %q", string(s.ed.buf), s.queue)
 	}
 }

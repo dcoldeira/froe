@@ -133,10 +133,10 @@ func TestFixNeverRemembersAnApproval(t *testing.T) {
 	asked := 0
 	inner := perms.NewGate(perms.ModeAsk)
 	inner.In, inner.Out = strings.NewReader(""), io.Discard
-	inner.Prompt = func(perms.Request) perms.Decision { asked++; return perms.AlwaysAllow }
+	inner.Prompt = func(perms.Request) perms.Answer { asked++; return perms.Answer{Decision: perms.AlwaysAllow} }
 	g := askEveryTime{inner}
 	for range 2 {
-		if d := g.Ask(perms.Request{Tool: "edit_file"}); d == perms.AlwaysAllow || d == perms.Allow {
+		if d := g.Ask(perms.Request{Tool: "edit_file"}).Decision; d == perms.AlwaysAllow || d == perms.Allow {
 			t.Errorf("decision %v without a terminal to ask on", d)
 		}
 	}

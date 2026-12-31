@@ -44,7 +44,7 @@ relations-first quantum programming language, and that is still where it earns
 its keep.
 
 <p align="center">
-  <img src="assets/froe-session.png" alt="A froe session: asked to fix a panic in Average, the model reads calc.go and its test, then proposes a three-line guard as a diff that waits for approval: yes, no, or always.">
+  <img src="assets/froe-session.png" alt="A froe session: asked to fix a panic in Average, the model reads calc.go and its test, then proposes a three-line guard as a diff that waits for approval: yes, no, why not, or always.">
 </p>
 
 - **Your code stays on your machine.** Froe is MIT, every runtime it ships with
@@ -111,7 +111,9 @@ froe                          # interactive session (also: froe chat)
 
 In a session, `/effort high` makes the model think longer before it answers
 (`off`, `low`, `high`, `xhigh`; `low` is the default and the one the eval
-numbers are for), and `/help` lists the other commands.
+numbers are for), and `/help` lists the other commands. When froe asks to do
+something you do not want, press `w` to say what it should do instead; in
+`froe do`, type it as the answer.
 
 From Neovim, over JSON-RPC to the same binary:
 

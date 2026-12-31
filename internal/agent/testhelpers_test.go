@@ -15,7 +15,7 @@ import (
 // permission gate.
 type alwaysAllow struct{}
 
-func (alwaysAllow) Ask(perms.Request) perms.Decision { return perms.Allow }
+func (alwaysAllow) Ask(perms.Request) perms.Answer { return perms.Answer{Decision: perms.Allow} }
 
 func newTestAgent(t *testing.T, p provider.Provider) *Agent {
 	t.Helper()

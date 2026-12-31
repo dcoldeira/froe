@@ -11,7 +11,7 @@ Client.__index = Client
 --- Start the froe RPC server.
 --- @param cmd string  path to the froe binary
 --- @param on_event fun(params: table)          progress notifications
---- @param on_approve fun(params: table): string  returns "allow"|"deny"|"always"
+--- @param on_approve fun(params: table): string  returns "allow"|"deny"|"always", and the reason for a deny
 function M.start(cmd, on_event, on_approve)
   local self = setmetatable({
     next_id = 0,
@@ -77,8 +77,8 @@ function Client:_consume(line)
   -- A request from the server: it is blocked waiting for us.
   if msg.id and msg.method == "froe/approve" then
     vim.schedule(function()
-      local decision = self.on_approve(msg.params or {})
-      self:_send({ jsonrpc = "2.0", id = msg.id, result = { decision = decision } })
+      local decision, reason = self.on_approve(msg.params or {})
+      self:_send({ jsonrpc = "2.0", id = msg.id, result = { decision = decision, reason = reason } })
     end)
     return
   end

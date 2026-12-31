@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -130,30 +131,32 @@ func (s *Server) runTask(ctx context.Context, id *int64, p RunParams) {
 
 // Approve asks the editor to approve a mutating tool call and blocks for the
 // answer. It satisfies perms.Asker.
-func (s *Server) Approve(req perms.Request) perms.Decision {
+func (s *Server) Approve(req perms.Request) perms.Answer {
 	reply, err := s.request("froe/approve", ApproveParams{
 		Tool: req.Tool, Summary: req.Summary, Detail: req.Detail,
 	}, 10*time.Minute)
 	if err != nil || reply == nil || reply.Error != nil {
 		// An editor that cannot answer must not be treated as consent.
-		return perms.Deny
+		return perms.Answer{Decision: perms.Deny}
 	}
 	var res ApproveResult
 	if err := json.Unmarshal(reply.Result, &res); err != nil {
-		return perms.Deny
+		return perms.Answer{Decision: perms.Deny}
 	}
 	switch res.Decision {
 	case "allow":
-		return perms.Allow
+		return perms.Answer{Decision: perms.Allow}
 	case "always":
-		return perms.AlwaysAllow
+		return perms.Answer{Decision: perms.AlwaysAllow}
+	case "deny":
+		return perms.Answer{Decision: perms.Deny, Why: strings.TrimSpace(res.Reason)}
 	default:
-		return perms.Deny
+		return perms.Answer{Decision: perms.Deny}
 	}
 }
 
 // Ask adapts Approve to the perms.Asker interface.
-func (s *Server) Ask(req perms.Request) perms.Decision { return s.Approve(req) }
+func (s *Server) Ask(req perms.Request) perms.Answer { return s.Approve(req) }
 
 // request sends a server→client request and waits for its reply.
 func (s *Server) request(method string, params any, timeout time.Duration) (*Message, error) {

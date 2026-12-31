@@ -14,9 +14,8 @@ not show to be at fault, and its comment claimed a measurement nobody had made.
 To do:
 - The model keeps editing through `python3` and `cat` in bash although it is told
   to use `edit_file`, so the user approves a script and not a diff. Telling it is
-  not enough. A refusal should be able to carry a reason.
-- In `froe do` and `froe fix` the approval question can be printed before the
-  line that names the tool call.
+  not enough. Since the same day a refusal can carry a reason (D17); see whether
+  "use edit_file" there makes it switch.
 - Try it with more effort, and on more reports, before calling it useful.
 
 ## Qwen4-35B-A3B as the default model

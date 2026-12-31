@@ -198,7 +198,7 @@ func (h *rpcHandler) Run(ctx context.Context, p rpc.RunParams, emit func(rpc.Eve
 		case agent.KindToolResult:
 			emit(rpc.EventParams{Kind: "tool_result", Tool: ev.Tool, Result: ev.Result})
 		case agent.KindToolDenied:
-			emit(rpc.EventParams{Kind: "denied", Tool: ev.Tool})
+			emit(rpc.EventParams{Kind: "denied", Tool: ev.Tool, Text: ev.Text})
 		case agent.KindError:
 			runErr = ev.Err
 			metrics = ev.Metrics
@@ -250,17 +250,17 @@ func (h *rpcHandler) route(ctx context.Context, task string, hasSelection bool, 
 // alwaysAllow approves everything the hard denylist has not already refused.
 type alwaysAllow struct{}
 
-func (alwaysAllow) Ask(perms.Request) perms.Decision { return perms.Allow }
+func (alwaysAllow) Ask(perms.Request) perms.Answer { return perms.Answer{Decision: perms.Allow} }
 
 // acceptEdits approves file edits but still asks about shell commands, which
 // are unbounded in a way an edit is not.
 type acceptEdits struct{ inner perms.Asker }
 
-func (a acceptEdits) Ask(req perms.Request) perms.Decision {
+func (a acceptEdits) Ask(req perms.Request) perms.Answer {
 	if req.Tool == "bash" {
 		return a.inner.Ask(req)
 	}
-	return perms.Allow
+	return perms.Answer{Decision: perms.Allow}
 }
 
 // withEditorContext folds the editor's selection or current file into the

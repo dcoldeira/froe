@@ -101,7 +101,8 @@ type CancelParams struct{}
 
 // EventParams is a progress notification, sent as "froe/event".
 type EventParams struct {
-	// Kind is one of: route, turn, text, reasoning, tool, tool_result, denied,
+	// Kind is one of: route, turn, text, reasoning, tool, tool_result, denied
+	// (Text is the reason the user gave),
 	// error, report (Text is the path of a report on a run froe gave up on).
 	Kind   string `json:"kind"`
 	Text   string `json:"text,omitempty"`
@@ -123,4 +124,6 @@ type ApproveParams struct {
 type ApproveResult struct {
 	// Decision is "allow", "deny" or "always".
 	Decision string `json:"decision"`
+	// Reason goes with "deny", if the user gave one: what they want instead.
+	Reason string `json:"reason,omitempty"`
 }

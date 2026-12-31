@@ -22,8 +22,9 @@ for line in sys.stdin:
             args = json.dumps({"path": w[1]})
             event(kind="tool", tool="edit_file", args=args)
             send(id=900, method="froe/approve", params={"tool": "edit_file", "summary": "edit " + w[1], "detail": "- old\n+ new"})
-            if json.loads(sys.stdin.readline())["result"]["decision"] == "deny":
-                event(kind="denied", tool="edit_file")
+            answer = json.loads(sys.stdin.readline())["result"]
+            if answer["decision"] == "deny":
+                event(kind="denied", tool="edit_file", text=answer.get("reason", ""))
             else:
                 with open(w[1], "a") as f: f.write("added by froe\n")
                 event(kind="tool_result", tool="edit_file", result="edited")

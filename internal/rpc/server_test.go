@@ -150,7 +150,7 @@ func TestApproveBlocksUntilTheEditorReplies(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Add(1)
 
-	var decision perms.Decision
+	var decision perms.Answer
 	h := newHarness(t, &fakeHandler{})
 	go func() {
 		defer wg.Done()
@@ -170,7 +170,7 @@ func TestApproveBlocksUntilTheEditorReplies(t *testing.T) {
 	h.send(t, `{"jsonrpc":"2.0","id":`+itoa(*req.ID)+`,"result":{"decision":"allow"}}`)
 	wg.Wait()
 
-	if decision != perms.Allow {
+	if decision.Decision != perms.Allow {
 		t.Errorf("decision = %v, want Allow", decision)
 	}
 }
@@ -179,7 +179,7 @@ func TestApproveBlocksUntilTheEditorReplies(t *testing.T) {
 func TestApproveDefaultsToDeny(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Add(1)
-	var decision perms.Decision
+	var decision perms.Answer
 
 	h := newHarness(t, &fakeHandler{})
 	go func() {
@@ -188,11 +188,22 @@ func TestApproveDefaultsToDeny(t *testing.T) {
 	}()
 
 	req := h.next(t)
-	h.send(t, `{"jsonrpc":"2.0","id":`+itoa(*req.ID)+`,"result":{"decision":"whatever"}}`)
+	h.send(t, `{"jsonrpc":"2.0","id":`+itoa(*req.ID)+`,"result":{"decision":"whatever","reason":"x"}}`)
 	wg.Wait()
 
-	if decision != perms.Deny {
+	if decision.Decision != perms.Deny {
 		t.Errorf("an unrecognised decision must deny, got %v", decision)
+	}
+}
+
+func TestARefusalCarriesItsReason(t *testing.T) {
+	h := newHarness(t, &fakeHandler{})
+	got := make(chan perms.Answer, 1)
+	go func() { got <- h.srv.Ask(perms.Request{Tool: "bash"}) }()
+	req := h.next(t)
+	h.send(t, `{"jsonrpc":"2.0","id":`+itoa(*req.ID)+`,"result":{"decision":"deny","reason":"wrong file"}}`)
+	if a := <-got; a.Decision != perms.Deny || a.Why != "wrong file" {
+		t.Errorf("got %+v", a)
 	}
 }
 

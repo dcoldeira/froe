@@ -111,8 +111,8 @@ function M.flash(text, ms)
   note.timer:start(ms or 4000, 0, vim.schedule_wrap(function() M.note(nil) end))
 end
 
---- Show what froe wants to do and wait for y, n or a. Returns "allow", "deny" or
---- "always". The Go side is blocked meanwhile, so this always answers. Enter is
+--- Show what froe wants to do and wait for y, n, w or a. Returns "allow", "deny"
+--- or "always", and with a no the reason if one was given. The Go side is blocked meanwhile, so this always answers. Enter is
 --- not an answer, as in the terminal: it is too easy to press without reading.
 function M.approve(summary, detail, is_edit)
   local lines = vim.split(detail ~= "" and detail or summary, "\n", { plain = true })
@@ -132,17 +132,21 @@ function M.approve(summary, detail, is_edit)
     relative = "editor", row = math.floor((vim.o.lines - height) / 2) - 1, col = math.floor((vim.o.columns - width) / 2),
     width = width, height = height, style = "minimal", border = "rounded", zindex = 70,
     title = " froe: " .. summary:gsub("\n.*", " …") .. " ",
-    footer = " y allow · n deny · a always · j/k scroll ", footer_pos = "center",
+    footer = " y allow · n deny · w say why not · a always · j/k scroll ", footer_pos = "center",
   })
   vim.wo[win].wrap = true
 
-  local decision
+  local decision, reason
   while not decision do
     vim.cmd("redraw")
     local ok, key = pcall(vim.fn.getcharstr)
     if not ok or key == "n" or key == "N" or key == "\27" or key == "\3" then decision = "deny"
     elseif key == "y" or key == "Y" then decision = "allow"
     elseif key == "a" or key == "A" then decision = "always"
+    elseif key == "w" or key == "W" then
+      -- Nothing typed goes back to the question, as in the terminal.
+      local typed, text = pcall(vim.fn.input, "No. What should froe do instead? ")
+      if typed and vim.trim(text) ~= "" then decision, reason = "deny", vim.trim(text) end
     elseif (key == "j" or key == "k") and valid(win) then
       vim.api.nvim_win_call(win, function()
         vim.cmd("normal! " .. vim.keycode(key == "j" and "<C-e>" or "<C-y>"))
@@ -150,7 +154,7 @@ function M.approve(summary, detail, is_edit)
     end
   end
   if valid(win) then vim.api.nvim_win_close(win, true) end
-  return decision
+  return decision, reason
 end
 
 return M

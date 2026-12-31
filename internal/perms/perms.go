@@ -30,6 +30,13 @@ const (
 	DenyPermanently
 )
 
+// Answer is a decision, and why if the user said.
+type Answer struct {
+	Decision
+	// Why goes with Deny: what the user wants instead, in their words.
+	Why string
+}
+
 // Mode controls how requests are resolved.
 type Mode int
 
@@ -57,7 +64,7 @@ type Request struct {
 // end: a terminal prompt, a Neovim dialog over RPC, or a policy with no human
 // at all. The agent must not know or care which.
 type Asker interface {
-	Ask(Request) Decision
+	Ask(Request) Answer
 }
 
 // Gate decides whether a tool call may proceed by prompting on a terminal.
@@ -73,7 +80,7 @@ type Gate struct {
 	// `froe chat` sets it so the answer is typed into its prompt box; every
 	// other front end leaves it nil. The policy above it - modes, standing
 	// grants, the no-terminal refusal - applies either way.
-	Prompt func(Request) Decision
+	Prompt func(Request) Answer
 }
 
 // NewGate builds a gate reading from stdin and writing to stderr, so prompts
@@ -97,27 +104,21 @@ func (g *Gate) Interactive() bool {
 }
 
 // Ask resolves an approval request.
-func (g *Gate) Ask(req Request) Decision {
-	if g.Mode == ModeYolo {
-		return Allow
-	}
-	if g.allowed[req.Tool] {
-		return Allow
-	}
-	if g.Mode == ModeAcceptEdits && req.Tool != "bash" {
-		return Allow
+func (g *Gate) Ask(req Request) Answer {
+	if g.Mode == ModeYolo || g.allowed[req.Tool] || (g.Mode == ModeAcceptEdits && req.Tool != "bash") {
+		return Answer{Decision: Allow}
 	}
 	if !g.Interactive() {
 		fmt.Fprintf(g.Out, "  refused (%s): no terminal to ask on - rerun interactively or use --yolo\n", req.Tool)
-		return DenyPermanently
+		return Answer{Decision: DenyPermanently}
 	}
 
 	if g.Prompt != nil {
-		d := g.Prompt(req)
-		if d == AlwaysAllow {
+		a := g.Prompt(req)
+		if a.Decision == AlwaysAllow {
 			g.allowed[req.Tool] = true
 		}
-		return d
+		return a
 	}
 
 	fmt.Fprintf(g.Out, "\n  %s\n", req.Summary)
@@ -126,19 +127,36 @@ func (g *Gate) Ask(req Request) Decision {
 			fmt.Fprintf(g.Out, "  │ %s\n", line)
 		}
 	}
-	fmt.Fprintf(g.Out, "  allow? [y]es / [n]o / [a]lways this tool: ")
+	fmt.Fprintf(g.Out, "  allow? [y]es / [n]o, or say why not / [a]lways this tool: ")
 
 	sc := bufio.NewScanner(g.In)
 	if !sc.Scan() {
-		return Deny
+		return Answer{Decision: Deny}
 	}
-	switch strings.ToLower(strings.TrimSpace(sc.Text())) {
-	case "y", "yes":
-		return Allow
-	case "a", "always":
+	a := parseAnswer(sc.Text())
+	if a.Decision == AlwaysAllow {
 		g.allowed[req.Tool] = true
-		return AlwaysAllow
-	default:
-		return Deny
 	}
+	return a
+}
+
+// parseAnswer reads a typed line. Only y, yes, a and always allow anything. Any
+// other words are a no and the reason for it, with or without "no" in front.
+func parseAnswer(line string) Answer {
+	line = strings.TrimSpace(line)
+	switch strings.ToLower(line) {
+	case "y", "yes":
+		return Answer{Decision: Allow}
+	case "a", "always":
+		return Answer{Decision: AlwaysAllow}
+	}
+	first, rest, _ := strings.Cut(line, " ")
+	switch strings.ToLower(strings.TrimRight(first, ",.:;-")) {
+	case "n", "no":
+		line = strings.TrimSpace(rest)
+	}
+	if len([]rune(line)) < 2 {
+		line = "" // a slip of the finger is no reason
+	}
+	return Answer{Decision: Deny, Why: line}
 }

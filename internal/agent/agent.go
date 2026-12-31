@@ -132,6 +132,8 @@ const (
 	KindToolResult
 	KindToolDenied
 	KindTurn
+	// KindAsking comes before an approval question and carries nothing: see Run.
+	KindAsking
 	KindDone
 	KindError
 )
@@ -252,7 +254,12 @@ func (a *Agent) unavailable(name string) {
 // compiling unchanged; pass provider.ImageContent values from
 // provider.LoadImageFile to attach pictures to this turn.
 func (a *Agent) Run(ctx context.Context, task string, images ...provider.ImageContent) <-chan Event {
-	out := make(chan Event, 32)
+	// Unbuffered, so that sending an event waits until the last one has been
+	// dealt with. The approval question is asked from this side, straight to the
+	// terminal or the editor: with a buffer it could overtake the event naming
+	// the call it is about. Seen 2026-12-31 in froe fix, on most questions.
+	// KindAsking is the event that, once taken, says the one before it is drawn.
+	out := make(chan Event)
 	go a.run(ctx, task, images, out)
 	return out
 }
@@ -1393,11 +1400,15 @@ func (a *Agent) runTool(ctx context.Context, call provider.ToolCall, emit func(E
 	emit(Event{Kind: KindToolStart, Tool: call.Name, Args: call.Arguments})
 
 	if t.Mutating() {
-		switch a.Gate.Ask(perms.Request{
+		if !emit(Event{Kind: KindAsking, Tool: call.Name}) {
+			return "", true // cancelled: the caller looks at ctx
+		}
+		answer := a.Gate.Ask(perms.Request{
 			Tool:    call.Name,
 			Summary: summarise(call),
 			Detail:  detail(call),
-		}) {
+		})
+		switch answer.Decision {
 		case perms.Deny:
 			// Say that it was a choice, this once, and not a lack of ability.
 			// Measured 2026-11-07, qwen3-coder-30b: told only "the user
@@ -1406,7 +1417,13 @@ func (a *Agent) runTool(ctx context.Context, call provider.ToolCall, emit func(E
 			msg := "The user said no to this call, this time, so nothing ran. You are still " +
 				"able to make it: do not say you cannot. Ask the user what they want instead, " +
 				"and if they ask for it again, make the call again."
-			emit(Event{Kind: KindToolDenied, Tool: call.Name, Result: msg})
+			if answer.Why != "" {
+				// Nothing to ask: they have said what they want.
+				msg = "The user said no to this call, so nothing ran. Their reason: " + answer.Why +
+					"\nDo what the reason asks for and go on with the task. You are still able to make " +
+					"calls like this one."
+			}
+			emit(Event{Kind: KindToolDenied, Tool: call.Name, Text: answer.Why, Result: msg})
 			return msg, true
 		case perms.DenyPermanently:
 			// Say plainly that retrying is futile. A refusal that sounds

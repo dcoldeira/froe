@@ -360,7 +360,7 @@ func renderAgentTap(ctx context.Context, events <-chan agent.Event, st style, sh
 				fmt.Fprintf(os.Stderr, "    %s\n", st.dim(truncate(firstLines(ev.Result, 3), 300)))
 
 			case agent.KindToolDenied:
-				fmt.Fprintf(os.Stderr, "    %s\n", st.yellow("declined"))
+				fmt.Fprintf(os.Stderr, "    %s\n", st.yellow(declined(ev.Text)))
 
 			case agent.KindError:
 				endText()
@@ -393,6 +393,16 @@ func renderAgentTap(ctx context.Context, events <-chan agent.Event, st style, sh
 		}
 	}
 }
+
+// declined says that a call was refused, and why if the user said.
+func declined(why string) string {
+	if why == "" {
+		return "declined"
+	}
+	return "declined: " + oneLine(clean(why))
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 // changedFiles names the files a run wrote. After an abort this is a warning,
 // not a summary: the edits are partial, on disk, and nothing rolled them back.
