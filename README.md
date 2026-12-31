@@ -75,6 +75,11 @@ make install              # froe and froe-llamacpp → ~/.local/bin
 froe doctor               # what this machine can run
 ```
 
+Or without Go: download the archive from
+[Releases](https://github.com/dcoldeira/froe/releases) (Linux, x86-64) and put
+`froe` and `froe-llamacpp` from it in `~/.local/bin`. The Neovim plugin is in
+its `nvim/` directory.
+
 Then build llama.cpp and download the default model, Qwen4-35B-A3B
 (UD-Q3_K_XL, 30.9 GB) to `~/models/`. [`docs/SETUP.md`](docs/SETUP.md) has both steps,
 and the Neovim plugin. You don't start the model yourself: when llama-server is

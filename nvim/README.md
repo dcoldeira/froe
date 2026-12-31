@@ -13,7 +13,7 @@ what comes back. Everything about models and tools is in the binary
 The binary must be on `$PATH`:
 
 ```bash
-go install github.com/dcoldeira/froe@latest
+go install github.com/dcoldeira/froe/cmd/froe@latest
 ```
 
 Then with lazy.nvim — put this in your own dotfiles, not in this repo:
