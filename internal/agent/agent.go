@@ -390,6 +390,17 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 	// text. Its own budget: see maxLeakedRetries.
 	leakedRetries := 0
 
+	// editPushed is set once a run about to be stopped for re-reading has been
+	// told to make its edit instead: see lastChanceToEdit.
+	editPushed := false
+	lastChanceToEdit := func(turn int) bool {
+		if editPushed || !a.WantsEdit || len(m.FilesChanged) > 0 || turn >= maxTurns || !a.canRun("edit_file") {
+			return false
+		}
+		editPushed = true
+		return true
+	}
+
 	a.transcript, a.closing = nil, ""
 
 	msgs := make([]provider.Message, 0, 4+len(a.History))
@@ -747,7 +758,10 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 				prior.count--
 			}
 
-			if prior.count >= maxIdenticalCalls {
+			editInstead := prior.count >= maxIdenticalCalls && isCached && lastChanceToEdit(turn)
+			if editInstead {
+				repeatNote = editInsteadNote
+			} else if prior.count >= maxIdenticalCalls {
 				outcome := "made no progress - each call succeeded but nothing changed"
 				if prior.failed {
 					outcome = "kept failing"
@@ -787,7 +801,7 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 
 			var result string
 			var denied bool
-			if evicted {
+			if evicted || editInstead {
 				emit(Event{Kind: KindToolStart, Tool: call.Name, Args: call.Arguments})
 				result = cachedResult
 				emit(Event{Kind: KindToolResult, Tool: call.Name, Result: result})
@@ -926,7 +940,9 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 					} else if repeatNote == "" {
 						repeatNote = droppedAndBack
 					}
-					if n := resultRepeats[rk]; n >= limit {
+					if n := resultRepeats[rk]; n >= limit && !fruitless && lastChanceToEdit(turn) {
+						repeatNote = editInsteadNote
+					} else if n >= limit {
 						err := stuckf(
 							"%s returned the same result %d times despite differently worded arguments - no new information is being found",
 							call.Name, n)
@@ -1188,6 +1204,17 @@ func editNowNote(turn, maxTurns int) string {
 		"that edit now, then run the tests: you can look up the rest afterwards. If you do not, look up only the "+
 		"one thing you are missing.", turn, maxTurns)
 }
+
+// editInsteadNote goes with a result the model keeps asking for, in place of
+// ending the run. Seen 2026-12-31, outside task 05: qwen4-35b-a3b had the cause
+// and the fix, asked four times for the lines it was about to change, was
+// refused them, and was stopped at turn 17 of 25 without an edit. An edit needs
+// the exact text, so it gets the text once more and is told what it is for.
+// Four runs with it the same day: needed in one, where the next step was the
+// first edit, and the edit was wrong. It gets an edit made, not a bug understood.
+const editInsteadNote = "(You have now asked for this several times and no file has been changed. Here it is once more. " +
+	"Do not read it again: make the change now with edit_file, copying old_string from the text above. " +
+	"If something is still unclear, make the smallest edit you believe is right and run the tests to find out.)"
 
 // compileNote goes with the errors tools.CompileCheck found after an edit. A
 // change across several files does not compile until the last one, so it is a

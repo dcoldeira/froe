@@ -76,3 +76,41 @@ func TestAnEditThatDoesNotCompileSaysSo(t *testing.T) {
 		t.Errorf("told of errors that are gone: %q", results[2])
 	}
 }
+
+// A run asked for a change that keeps asking for the same lines gets them once
+// more with the order to edit. It is stopped only if it asks yet again.
+func TestReReadingBeforeAnEditGetsTheTextAndOneMoreChance(t *testing.T) {
+	read := call("r", "read_file", `{"path":"a.txt"}`)
+	run := func(wants bool, replies ...reply) (*Agent, *scripted, error) {
+		p := &scripted{replies: replies}
+		a := newTestAgent(t, p)
+		a.WantsEdit = wants
+		_, err := events(t, a, "fix a.txt")
+		return a, p, err
+	}
+
+	a, p, err := run(true, read, read, read, read, reply{call: editCall}, reply{text: "done"})
+	if err != nil {
+		t.Fatalf("stopped instead of being told to edit: %v", err)
+	}
+	last := p.seen[4][len(p.seen[4])-1].Content
+	if !strings.Contains(last, "hello") || !strings.Contains(last, editInsteadNote) {
+		t.Errorf("the text and the push should come together: %q", last)
+	}
+	if data, _ := os.ReadFile(filepath.Join(a.Env.Root, "a.txt")); string(data) != "bye\n" {
+		t.Errorf("a.txt = %q", data)
+	}
+
+	if _, _, err := run(true, read, read, read, read, read, read); !GaveUp(err) {
+		t.Errorf("asked again after the push and was not stopped: %v", err)
+	}
+	if _, p, err := run(false, read, read, read, read, read); !GaveUp(err) || len(p.seen) != 5 {
+		t.Errorf("a question should be stopped as before: %v after %d requests", err, len(p.seen))
+	}
+
+	// The same lines under different arguments.
+	if _, _, err := run(true, read, call("2", "read_file", `{"path":"./a.txt"}`), call("3", "read_file", `{"path":"a.txt","offset":1}`),
+		reply{call: editCall}, reply{text: "done"}); err != nil {
+		t.Errorf("reworded reads: %v", err)
+	}
+}
