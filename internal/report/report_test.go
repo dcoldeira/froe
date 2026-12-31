@@ -49,7 +49,8 @@ func TestQuotedBackticksDoNotCloseTheBlock(t *testing.T) {
 }
 
 func TestLongResultsAreCutAndSaySo(t *testing.T) {
-	if got := shorten(strings.Repeat("line\n", 400)); strings.Count(got, "\n") > maxResultLines || !strings.Contains(got, "400 lines in all") {
+	if got := shorten(strings.Repeat("line\n", 399) + "\n(froe's note)"); strings.Count(got, "\n") > maxResultLines ||
+		!strings.Contains(got, "401 lines in all") || !strings.HasSuffix(got, "(froe's note)") {
 		t.Errorf("got %q", got)
 	}
 	if got := cut(strings.Repeat("é", 10), 5); !strings.HasPrefix(got, "éé…") {

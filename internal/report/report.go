@@ -24,6 +24,7 @@ const (
 	// The report is for reading; the session has every result in full.
 	maxResultLines = 15
 	maxResultBytes = 1500
+	tailLines      = 4
 	// An edit's arguments are the change itself, so they get more room.
 	maxArgsBytes = 4000
 )
@@ -203,15 +204,19 @@ func fence(s string) string {
 	return marks + "\n" + strings.TrimRight(s, "\n") + "\n" + marks + "\n"
 }
 
-// shorten keeps the start of a long text and says how much is missing.
+// shorten keeps the start of a long text and its last lines, and says how much
+// is missing. The end matters: froe's own notes to the model come after a result.
 func shorten(s string) string {
 	s = strings.TrimRight(s, "\n")
 	lines := strings.Split(s, "\n")
 	if len(lines) <= maxResultLines {
 		return cut(s, maxResultBytes)
 	}
-	return cut(strings.Join(lines[:maxResultLines], "\n"), maxResultBytes) +
-		fmt.Sprintf("\n… (%d lines in all)", len(lines))
+	head := lines[:maxResultLines-tailLines]
+	tail := lines[len(lines)-tailLines:]
+	return cut(strings.Join(head, "\n"), maxResultBytes) +
+		fmt.Sprintf("\n… (%d lines in all)\n", len(lines)) +
+		cut(strings.Join(tail, "\n"), maxResultBytes)
 }
 
 func cut(s string, n int) string {
