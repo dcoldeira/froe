@@ -44,7 +44,7 @@ relations-first quantum programming language, and that is still where it earns
 its keep.
 
 <p align="center">
-  <img src="assets/froe-session.png" alt="A froe session: the model reads calc.go and its test, explains why Average panics on an empty slice, and proposes a three-line guard as a diff waiting for approval.">
+  <img src="assets/froe-session.png" alt="A froe session: asked to fix a panic in Average, the model reads calc.go and its test, then proposes a three-line guard as a diff that waits for approval: yes, no, or always.">
 </p>
 
 - **Your code stays on your machine.** Froe is MIT, every runtime it ships with
