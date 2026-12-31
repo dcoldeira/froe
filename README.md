@@ -128,7 +128,13 @@ froe do "<task>"              # one task, the full agent loop, then exit
 froe map                      # the project map the model is given
 froe memory                   # durable facts about this project
 froe sessions                 # list or replay past conversations
+froe reports                  # runs froe gave up on, and what happened in them
 ```
+
+When froe stops a run because it repeats itself or is out of turns, it saves a
+report: the task, why it stopped, and each step. Reports are plain Markdown files
+in `~/.local/share/froe/reports`. They quote your code, only your user can read
+them, and froe never sends them anywhere.
 
 ## Plain code checks the model
 

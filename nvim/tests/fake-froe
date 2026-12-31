@@ -15,6 +15,7 @@ for line in sys.stdin:
         with open(os.environ["FAKE_LOG"], "a") as f: f.write(json.dumps(p) + "\n")
         event(kind="turn", turn=1)
         if "fail" in p["task"]:
+            event(kind="report", text="~/reports/one.md")
             send(id=m["id"], error={"code": -32000, "message": "it broke"}); continue
         w = re.search(r"write (\S+)", p["task"])
         if w:

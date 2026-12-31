@@ -193,6 +193,9 @@ type Agent struct {
 
 	// transcript accumulates everything this run added, for persistence.
 	transcript []provider.Message
+	// closing is the answer finalAnswer got out of a run that gave up. It is
+	// not in transcript, which is replayed to the model on resume.
+	closing string
 	// blocked holds tools that cannot be approved in this session at all.
 	blocked map[string]bool
 	// MaxToolResultTokens caps a single tool result. Zero derives it from the
@@ -227,6 +230,10 @@ type Agent struct {
 // Transcript returns the messages this run produced, excluding the system
 // message and replayed history.
 func (a *Agent) Transcript() []provider.Message { return a.transcript }
+
+// ClosingAnswer is what the model said when asked to answer with what it had,
+// after a run was stopped. Empty when the run finished by itself.
+func (a *Agent) ClosingAnswer() string { return a.closing }
 
 // unavailable records a tool that can never be approved in this session, so
 // later calls are refused immediately rather than re-asking a gate that has
@@ -383,7 +390,7 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 	// text. Its own budget: see maxLeakedRetries.
 	leakedRetries := 0
 
-	a.transcript = nil
+	a.transcript, a.closing = nil, ""
 
 	msgs := make([]provider.Message, 0, 4+len(a.History))
 	protect := map[int]bool{}
@@ -745,8 +752,7 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 				if prior.failed {
 					outcome = "kept failing"
 				}
-				abort(fmt.Errorf(
-					"stuck: %s was called %d times with identical arguments and %s",
+				abort(stuckf("%s was called %d times with identical arguments and %s",
 					call.Name, prior.count, outcome))
 				return
 			} else if prior.count == 2 {
@@ -773,7 +779,7 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 			}
 
 			if n := scripts.add(call); n >= maxNearRepeats {
-				abort(fmt.Errorf("stuck: %d nearly identical scripts in a row without changing a project file", n))
+				abort(stuckf("%d nearly identical scripts in a row without changing a project file", n))
 				return
 			} else if n > 0 && n%nearRepeatNudge == 0 && repeatNote == "" {
 				repeatNote = nearRepeatHint(n)
@@ -921,12 +927,12 @@ func (a *Agent) run(ctx context.Context, task string, images []provider.ImageCon
 						repeatNote = droppedAndBack
 					}
 					if n := resultRepeats[rk]; n >= limit {
-						err := fmt.Errorf(
-							"stuck: %s returned the same result %d times despite differently worded arguments - no new information is being found",
+						err := stuckf(
+							"%s returned the same result %d times despite differently worded arguments - no new information is being found",
 							call.Name, n)
 						if fruitless {
-							err = fmt.Errorf(
-								"stuck: %s found nothing %d times with differently worded arguments - "+
+							err = stuckf(
+								"%s found nothing %d times with differently worded arguments - "+
 									"what you are looking for does not exist under that name. "+
 									"Work from what you have already found",
 								call.Name, n)
@@ -1225,6 +1231,23 @@ func (e *MaxTurnsError) Error() string {
 	return fmt.Sprintf("stopped after %d turns without finishing", e.Turns)
 }
 
+// StuckError ends a run that was repeating itself without getting anywhere.
+type StuckError struct{ Reason string }
+
+func (e *StuckError) Error() string { return "stuck: " + e.Reason }
+
+func stuckf(format string, args ...any) error {
+	return &StuckError{Reason: fmt.Sprintf(format, args...)}
+}
+
+// GaveUp reports whether err means froe stopped a run that was not getting
+// there, as opposed to a runtime that failed or a user who cancelled.
+func GaveUp(err error) bool {
+	var stuck *StuckError
+	var turns *MaxTurnsError
+	return errors.As(err, &stuck) || errors.As(err, &turns)
+}
+
 // finalAnswer asks for a summary with no tools available, so the model cannot
 // start another search it has no budget for.
 func (a *Agent) finalAnswer(ctx context.Context, msgs []provider.Message, m *Metrics, emit func(Event) bool) {
@@ -1255,6 +1278,7 @@ func (a *Agent) finalAnswer(ctx context.Context, msgs []provider.Message, m *Met
 	for ev := range events {
 		switch ev.Kind {
 		case provider.KindText:
+			a.closing += ev.Text
 			if !emit(Event{Kind: KindText, Text: ev.Text}) {
 				return
 			}

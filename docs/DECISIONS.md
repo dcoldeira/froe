@@ -166,3 +166,14 @@ drops. froe handles each quirk seen in practice where it happens:
   already contain are refused.
 
 *Enforced in:* `internal/provider/openaicompat.go`; `internal/agent/agent.go` (`withNote`); `internal/tools/markup.go`.
+
+## D15. A run froe gives up on leaves a report, on this machine only
+
+A stuck run is the best evidence of what froe gets wrong. When froe ends a run
+for repeating itself or for running out of turns, it writes one Markdown file with
+the task, the reason, each step and the model's last answer. A runtime that
+failed and a run the user cancelled are not reported, and neither is
+`froe locate`, where the last turn is often the answer. Reports quote the
+project's code, so they are readable by the user only and nothing sends them.
+
+*Enforced in:* `internal/report/report.go`; `cmd/froe/reports.go` (`saveReport`); `internal/agent/agent.go` (`GaveUp`).

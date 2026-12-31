@@ -111,6 +111,7 @@ popup.note(nil)
 -- The log is a pop-up that toggles.
 ui.toggle(); eq(floats(), 1, "the log opens")
 check(table.concat(lines(), "\n"):find("write b.py", 1, true), "the log has the instruction")
+check(table.concat(lines(), "\n"):find("report: ~/reports/one.md", 1, true), "the log names the report of a failed run")
 ui.toggle(); eq(floats(), 0, "the log closes")
 
 io.stdout:write(("%d checks, %d failed\n"):format(checks, failed))

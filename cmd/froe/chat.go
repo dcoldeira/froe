@@ -337,8 +337,12 @@ func chatLoop(ctx context.Context, a *agent.Agent, st *session.Store, sess *sess
 		}
 
 		var metrics *agent.Metrics
-		if err := view.run(runCtx, a.Run(runCtx, line, images...), m.name(), &metrics); err != nil {
-			view.line("  " + style.red("✗") + " " + clean(err.Error()))
+		runErr := view.run(runCtx, a.Run(runCtx, line, images...), m.name(), &metrics)
+		if runErr != nil {
+			view.line("  " + style.red("✗") + " " + clean(runErr.Error()))
+		}
+		if path := saveReport(runErr, line, root, sess, a, metrics); path != "" {
+			view.line("  " + style.dim("report: "+prettyDir(path)))
 		}
 		scr.endRun()
 		cancel()

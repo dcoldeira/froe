@@ -104,7 +104,11 @@ local function on_event(p)
   elseif p.kind == "denied" then
     ui.line("    declined")
   elseif p.kind == "error" then
+    ui.spinner_stop()
     ui.line("  error: " .. (p.text or ""))
+  elseif p.kind == "report" then
+    ui.spinner_stop()
+    ui.line("  report: " .. (p.text or ""))
   end
 end
 

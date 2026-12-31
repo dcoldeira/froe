@@ -189,6 +189,9 @@ func runDo(ctx context.Context, args []string) error {
 	var metrics *agent.Metrics
 	runErr := renderAgentCollect(ctx, a.Run(ctx, task, images...), st, *reasoning, &metrics)
 	saveRun(store, sess, a, metrics, choice.Model.ID)
+	if path := saveReport(runErr, task, projectRoot, sess, a, metrics); path != "" {
+		fmt.Fprintln(os.Stderr, st.dim("  report: "+prettyDir(path)))
+	}
 	return runErr
 }
 

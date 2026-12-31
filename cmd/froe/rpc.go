@@ -209,6 +209,9 @@ func (h *rpcHandler) Run(ctx context.Context, p rpc.RunParams, emit func(rpc.Eve
 	}
 
 	saveRun(h.store, h.sess, a, metrics, h.choice.Model.ID)
+	if path := saveReport(runErr, task, h.root, h.sess, a, metrics); path != "" {
+		emit(rpc.EventParams{Kind: "report", Text: prettyDir(path)})
+	}
 	h.history = trimHistory(append(h.history, a.Transcript()...), maxHistoryChars)
 
 	if runErr != nil {
